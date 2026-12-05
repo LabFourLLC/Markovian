@@ -1,4 +1,4 @@
-.PHONY: up down logs test test-api test-web lint-api check build ps
+.PHONY: up down logs test test-api test-web test-e2e lint-api check build ps backup-drill webhook-smoke
 
 up:
 	docker compose --env-file .env up --build
@@ -20,6 +20,17 @@ test-api:
 
 test-web:
 	cd apps/web && npm run typecheck && npm run build
+
+test-e2e:
+	cd apps/web && npm run test:e2e
+
+backup-drill:
+	./scripts/backup_restore_drill.sh
+
+webhook-smoke:
+	@test -n "$(WEBHOOK_PUBLIC_BASE_URL)" || (echo "Set WEBHOOK_PUBLIC_BASE_URL" && exit 1)
+	docker compose exec -T -e WEBHOOK_PUBLIC_BASE_URL="$(WEBHOOK_PUBLIC_BASE_URL)" api \
+		python -m control_center.scripts.webhook_ingress_smoke
 
 lint-api:
 	cd apps/api && uv run ruff check control_center tests alembic

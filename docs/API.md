@@ -71,6 +71,7 @@ curl -c cookies.txt -X POST http://127.0.0.1:18000/api/v1/auth/login \
 | GET | `/agent-runs/{id}/events` | Persisted event list |
 | GET | `/agent-runs/{id}/events/stream` | SSE event stream with `Last-Event-ID` replay |
 | GET | `/agent-runs/{id}/artifacts` | Run artifacts |
+| GET | `/agent-runs/{id}/usage` | Per-LLM-call token/cost usage events |
 | GET | `/agent-runs/{id}/tool-invocations` | Tool audit records |
 | GET | `/inbox` | Actionable approvals, failures, feedback, and completed work |
 | GET | `/proposals` | List proposals, optionally by project/status |
@@ -107,6 +108,19 @@ curl -b cookies.txt -X POST http://127.0.0.1:18000/api/v1/agent-runs \
 ```
 
 Execution requires an approved implementation-plan artifact. The backend snapshots the approved content, creates the branch, commits, pushes, and idempotently opens the draft PR.
+
+Run creation accepts an optional budget:
+
+```json
+{
+  "budget": {
+    "max_total_tokens": 250000,
+    "max_cost_usd": 2.5
+  }
+}
+```
+
+`0` means unlimited. Cost estimates require input/output rates in configuration. Budget checks occur after provider usage is reported, so they are guardrails rather than pre-authorization limits.
 
 ### Create a feedback continuation
 

@@ -21,6 +21,7 @@ import {
   getRunArtifacts,
   getRunEvents,
   getRunToolInvocations,
+  getRunUsage,
   retryAgentRun,
   type RunEvent,
 } from "@/lib/api";
@@ -45,6 +46,11 @@ export function RunDetail({ runId }: { runId: string }) {
   const tools = useQuery({
     queryKey: ["run-tools", runId],
     queryFn: () => getRunToolInvocations(runId),
+    refetchInterval: 4000,
+  });
+  const usage = useQuery({
+    queryKey: ["run-usage", runId],
+    queryFn: () => getRunUsage(runId),
     refetchInterval: 4000,
   });
   const artifacts = useQuery({
@@ -179,6 +185,23 @@ export function RunDetail({ runId }: { runId: string }) {
                     Parent run {current.parent_run_id.slice(0, 8)}
                   </Link>
                 ) : null}
+              </div>
+              <div className="usage-summary" data-testid="usage-summary">
+                <span>
+                  Tokens: <strong>{Number(current.usage.total_tokens ?? 0).toLocaleString()}</strong>
+                  {current.budget.max_total_tokens
+                    ? ` / ${Number(current.budget.max_total_tokens).toLocaleString()}`
+                    : ""}
+                </span>
+                <span>
+                  LLM calls: <strong>{Number(current.usage.llm_calls ?? usage.data?.length ?? 0)}</strong>
+                </span>
+                <span>
+                  Estimated cost: <strong>${Number(current.usage.estimated_cost_usd ?? 0).toFixed(6)}</strong>
+                  {current.budget.max_cost_usd
+                    ? ` / $${Number(current.budget.max_cost_usd).toFixed(2)}`
+                    : ""}
+                </span>
               </div>
             </div>
 

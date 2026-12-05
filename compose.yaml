@@ -91,6 +91,19 @@ services:
       S3_USE_SSL: ${S3_USE_SSL:-false}
       AGENT_RUNTIME: ${AGENT_RUNTIME:-pyagent}
       PYAGENT_BASE_URL: ${PYAGENT_BASE_URL:-http://pyagent:8001}
+      AGENT_RUN_MAX_TOTAL_TOKENS: ${AGENT_RUN_MAX_TOTAL_TOKENS:-0}
+      AGENT_RUN_MAX_COST_USD: ${AGENT_RUN_MAX_COST_USD:-0}
+      AGENT_INPUT_COST_PER_MILLION_TOKENS: ${AGENT_INPUT_COST_PER_MILLION_TOKENS:-0}
+      AGENT_OUTPUT_COST_PER_MILLION_TOKENS: ${AGENT_OUTPUT_COST_PER_MILLION_TOKENS:-0}
+      RATE_LIMIT_ENABLED: ${RATE_LIMIT_ENABLED:-true}
+      RATE_LIMIT_API_PER_MINUTE: ${RATE_LIMIT_API_PER_MINUTE:-300}
+      RATE_LIMIT_AUTH_PER_MINUTE: ${RATE_LIMIT_AUTH_PER_MINUTE:-30}
+      RATE_LIMIT_WEBHOOK_PER_MINUTE: ${RATE_LIMIT_WEBHOOK_PER_MINUTE:-120}
+      RATE_LIMIT_TRUST_PROXY: ${RATE_LIMIT_TRUST_PROXY:-false}
+      RETENTION_ENABLED: ${RETENTION_ENABLED:-true}
+      RETENTION_WEBHOOK_DAYS: ${RETENTION_WEBHOOK_DAYS:-30}
+      RETENTION_RUN_EVENT_DAYS: ${RETENTION_RUN_EVENT_DAYS:-90}
+      RETENTION_FEEDBACK_DAYS: ${RETENTION_FEEDBACK_DAYS:-90}
       AGENT_DEFINITIONS_DIR: /app/packages/agent-definitions
     volumes:
       - ./packages/agent-definitions:/app/packages/agent-definitions:ro
@@ -139,6 +152,9 @@ services:
       SECRET_KEY: ${SECRET_KEY:-development-only-change-me}
       EXECUTOR_SHARED_SECRET: ${EXECUTOR_SHARED_SECRET:-development-executor-secret}
       EXECUTOR_NETWORK: ${COMPOSE_PROJECT_NAME:-control-center}_control-center
+      AGENT_EGRESS_NETWORK: ${COMPOSE_PROJECT_NAME:-control-center}_agent-egress
+      AGENT_TOOL_NETWORK: ${COMPOSE_PROJECT_NAME:-control-center}_agent-tools
+      AGENT_HTTP_PROXY: ${AGENT_HTTP_PROXY:-http://egress-proxy:3128}
       AGENT_RUNNER_IMAGE: ${AGENT_RUNNER_IMAGE:-control-center-pyagent:latest}
       TOOL_GATEWAY_URL: ${TOOL_GATEWAY_URL:-http://tool-gateway:8002/mcp}
       AGENT_RUN_TIMEOUT_SECONDS: ${AGENT_RUN_TIMEOUT_SECONDS:-900}
@@ -163,6 +179,26 @@ services:
       timeout: 5s
       retries: 12
     networks: [control-center]
+
+  egress-proxy:
+    build:
+      context: ./apps/api
+    command: ["/app/.venv/bin/python", "-m", "control_center.egress_proxy"]
+    environment:
+      AGENT_EGRESS_ALLOWED_DOMAINS: ${AGENT_EGRESS_ALLOWED_DOMAINS:-api.openai.com,router.huggingface.co,huggingface.co,github.com,api.github.com,objects.githubusercontent.com,codeload.github.com,pypi.org,files.pythonhosted.org}
+      AGENT_EGRESS_ALLOW_PRIVATE_HOSTS: ${AGENT_EGRESS_ALLOW_PRIVATE_HOSTS:-}
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import socket; socket.create_connection(('127.0.0.1', 3128), 2).close()",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    networks: [control-center, agent-egress]
 
   tool-gateway:
     build:
@@ -199,7 +235,7 @@ services:
       interval: 10s
       timeout: 5s
       retries: 12
-    networks: [control-center]
+    networks: [control-center, agent-tools]
 
   worker:
     build:
@@ -218,6 +254,14 @@ services:
       AGENT_RUNTIME: ${AGENT_RUNTIME:-pyagent}
       PYAGENT_BASE_URL: ${PYAGENT_BASE_URL:-http://pyagent:8001}
       PYAGENT_MAX_ITERATIONS: ${PYAGENT_MAX_ITERATIONS:--1}
+      AGENT_RUN_MAX_TOTAL_TOKENS: ${AGENT_RUN_MAX_TOTAL_TOKENS:-0}
+      AGENT_RUN_MAX_COST_USD: ${AGENT_RUN_MAX_COST_USD:-0}
+      AGENT_INPUT_COST_PER_MILLION_TOKENS: ${AGENT_INPUT_COST_PER_MILLION_TOKENS:-0}
+      AGENT_OUTPUT_COST_PER_MILLION_TOKENS: ${AGENT_OUTPUT_COST_PER_MILLION_TOKENS:-0}
+      RETENTION_ENABLED: ${RETENTION_ENABLED:-true}
+      RETENTION_WEBHOOK_DAYS: ${RETENTION_WEBHOOK_DAYS:-30}
+      RETENTION_RUN_EVENT_DAYS: ${RETENTION_RUN_EVENT_DAYS:-90}
+      RETENTION_FEEDBACK_DAYS: ${RETENTION_FEEDBACK_DAYS:-90}
       TOOL_GATEWAY_URL: ${TOOL_GATEWAY_URL:-http://tool-gateway:8002/mcp}
       EXECUTOR_URL: ${EXECUTOR_URL:-http://executor:8003}
       EXECUTOR_SHARED_SECRET: ${EXECUTOR_SHARED_SECRET:-development-executor-secret}
@@ -235,7 +279,7 @@ services:
         condition: service_started
       tool-gateway:
         condition: service_started
-    networks: [control-center]
+    networks: [control-center, agent-egress]
 
   web:
     build:
@@ -259,3 +303,9 @@ volumes:
 networks:
   control-center:
     driver: bridge
+  agent-egress:
+    driver: bridge
+    internal: true
+  agent-tools:
+    driver: bridge
+    internal: true

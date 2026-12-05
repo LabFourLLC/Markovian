@@ -24,6 +24,8 @@ A private, Docker-first **project control center for software and data-science w
 - PR/check state, review feedback, idempotent PR creation, and same-branch continuation runs
 - Run Center with filtering, SSE event replay, tool audit, artifacts, cancellation, and retry
 - Inbox for plan/continuation approvals, failures, PR feedback, and completed execution
+- Token/cost usage accounting with per-run budget guards
+- Playwright browser coverage, PostgreSQL integration tests, and backup/restore drills
 - Run-scoped MCP tool gateway with per-agent authorization and audit records
 - Deterministic fake runtime for offline development and tests
 
@@ -67,12 +69,11 @@ FastAPI api ──────────────────────�
                                                      ▼
                                               isolated agent run
                                               ├── PyAgent + workspace
-                                              └── MCP + run capability
+                                              ├── MCP + run capability ──▶ tool gateway
+                                              └── HTTPS via egress proxy
                                                      │
                                                      ▼
-                                               tool gateway
-                                                     │
-                                              GitHub / HF / W&B
+                                       allowlisted providers and GitHub
 ```
 
 The browser never connects to PyAgent, the tool gateway, or the executor. The application owns work state, run state, approvals, credentials, and audit records. PyAgent is an execution runtime, not the system of record.
@@ -86,6 +87,7 @@ The browser never connects to PyAgent, the tool gateway, or the executor. The ap
 | `worker` | Claims runs, streams events, finalizes execution | none |
 | `pyagent` | Private planning runtime | none |
 | `tool-gateway` | Run-scoped MCP tools and invocation audit | none |
+| `egress-proxy` | Allowlisted model/provider egress from isolated agents | none |
 | `executor` | Isolated agent containers; sole Docker-socket holder | none |
 | `postgres` | System of record | none |
 | `rustfs` | S3-compatible artifact storage | console on `127.0.0.1:19001` |
@@ -245,12 +247,13 @@ This is a private-server development preview, not a hardened multi-tenant SaaS.
 
 - Use `AUTH_MODE=authenticated`, HTTPS, secure cookies, and non-default secrets before inviting users.
 - Only the executor has Docker socket access. Agent containers are non-root, read-only root filesystems with dropped capabilities and resource limits.
+- Agent containers use internal-only Docker networks and an allowlisting egress proxy; custom model-provider domains must be added to `AGENT_EGRESS_ALLOWED_DOMAINS`. Local/private endpoints require `AGENT_EGRESS_ALLOW_PRIVATE_HOSTS`.
 - The executor is privileged infrastructure and must remain private.
 - The worker is single-process and recovers interrupted runs on startup. Multi-worker operation needs leases and heartbeats.
-- Network egress restrictions and a central model-provider gateway are not yet implemented.
 - Model API keys are available to the runtime that calls the provider; GitHub push credentials are short-lived and used only by the executor.
 - Repository/issue/tool content is untrusted input. Prompt injection must not be able to expand tool permissions.
 - Plan/patch content currently lives in PostgreSQL; RustFS is provisioned for larger artifact payloads and future retention policies.
+- Rate limiting is process-local; multi-worker deployments need a shared limiter.
 - Hugging Face Jobs and W&B execution connectors are not yet implemented.
 - Continue to verify GitHub behavior against a disposable repository for each deployment.
 - Existing GitHub Apps must add review event subscriptions in their app settings; installation owners may then need to approve the change.
@@ -284,6 +287,18 @@ npm install
 npm run typecheck
 npm run build
 ```
+
+### Browser tests
+
+With the stack running, install Chromium once and run Playwright:
+
+```bash
+cd apps/web
+npx playwright install chromium
+npm run test:e2e
+```
+
+For authenticated stacks, set `E2E_SESSION_TOKEN` to a valid session token. In development-auth mode, no token is needed. `E2E_BASE_URL` defaults to `http://127.0.0.1:13000`.
 
 ### Useful commands
 

@@ -12,6 +12,9 @@ node_modules/
 .next/
 out/
 coverage/
+playwright-report/
+test-results/
+blob-report/
 *.tsbuildinfo
 .DS_Store
 *.log

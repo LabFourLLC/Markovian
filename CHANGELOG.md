@@ -4,6 +4,11 @@
 
 ### Added
 
+- Playwright browser coverage for planning, execution, PR feedback, Run Center, and Inbox
+- Internal agent-only Docker networks and an allowlisting egress proxy
+- Per-run token/cost accounting and optional budget guards
+- Process-local API/auth/webhook rate limiting and configurable retention jobs
+- Signed-webhook ingress smoke test and non-destructive backup/restore drill
 - Configurable PyAgent tool-loop limits with an unlimited default (`max_iterations: -1`)
 - Workspace-scoped projects, milestones, deliverables, issues, workflow states, and activity
 - Drag-and-drop boards, issue detail pages, and issue deletion
@@ -40,6 +45,7 @@
 - Executor startup failures no longer deadlock the worker while recording the failed run.
 - Retry/continuation run events no longer collide on sequence 1.
 - Same-branch continuation checks out the fetched `FETCH_HEAD` after resuming a PR branch.
+- Raw provider debug payloads are consumed for usage accounting but are not persisted.
 - Deleted model profiles clear agent assignments.
 - The Projects navigation item now opens a dedicated project list.
 

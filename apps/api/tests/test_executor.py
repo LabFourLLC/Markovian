@@ -59,8 +59,7 @@ def test_executor_clone_uses_inline_credential_helper_without_noexec_tmp_script(
     assert environment["GIT_CONFIG_VALUE_0"] == ""
     assert environment["GIT_CONFIG_KEY_1"] == "credential.helper"
     assert "CLONE_TOKEN" in environment["GIT_CONFIG_VALUE_1"]
-    assert environment["PYAGENT_MAX_ITERATIONS"] == str(
-        get_settings().pyagent_max_iterations)
+    assert environment["PYAGENT_MAX_ITERATIONS"] == str(get_settings().pyagent_max_iterations)
 
 
 def test_executor_resume_checks_out_fetched_head() -> None:

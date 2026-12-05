@@ -13,6 +13,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy import and_, or_, select
 
 from control_center.api.deps import ContextDep, SessionDep
+from control_center.config import get_settings
 from control_center.models import (
     AgentDefinition,
     AgentRun,
@@ -21,6 +22,7 @@ from control_center.models import (
     Proposal,
     PullRequestFeedback,
     RunEvent,
+    RunUsageEvent,
     ToolInvocation,
 )
 from control_center.schemas import (
@@ -33,6 +35,7 @@ from control_center.schemas import (
     ProposalDecision,
     ProposalRead,
     RunEventRead,
+    RunUsageEventRead,
     ToolInvocationRead,
 )
 from control_center.services.executor_client import get_executor_client
@@ -91,22 +94,19 @@ async def create_agent_run(
     if definition is None:
         raise HTTPException(status_code=404, detail="Agent not found")
     if not definition.is_active:
-        raise HTTPException(
-            status_code=409, detail="Agent is not enabled for this workspace")
+        raise HTTPException(status_code=409, detail="Agent is not enabled for this workspace")
 
     project_id = payload.project_id
     issue = None
     if payload.issue_id is not None:
         issue = await get_issue(session, context.workspace_id, payload.issue_id)
         if project_id is not None and project_id != issue.project_id:
-            raise HTTPException(
-                status_code=422, detail="Issue does not belong to project")
+            raise HTTPException(status_code=422, detail="Issue does not belong to project")
         project_id = issue.project_id
     if project_id is not None:
         await get_project(session, context.workspace_id, project_id)
     if definition.slug == "project-planner" and project_id is None:
-        raise HTTPException(
-            status_code=422, detail="Project Planner requires a project")
+        raise HTTPException(status_code=422, detail="Project Planner requires a project")
     if payload.mode == "revise":
         raise HTTPException(
             status_code=422,
@@ -131,8 +131,7 @@ async def create_agent_run(
             )
         )
         if artifact is None or artifact.kind != "implementation_plan":
-            raise HTTPException(
-                status_code=404, detail="Implementation plan not found")
+            raise HTTPException(status_code=404, detail="Implementation plan not found")
         if artifact.approval_status != "approved":
             raise HTTPException(
                 status_code=409,
@@ -140,8 +139,7 @@ async def create_agent_run(
             )
         source_artifact_id = artifact.id
         plan_snapshot = artifact.content
-        plan_content_hash = hashlib.sha256(
-            artifact.content.encode("utf-8")).hexdigest()
+        plan_content_hash = hashlib.sha256(artifact.content.encode("utf-8")).hexdigest()
         branch = f"agent/{issue.number}-{uuid.uuid4().hex[:8]}"
         tool_scope = {
             "plan_artifact_id": str(artifact.id),
@@ -149,6 +147,15 @@ async def create_agent_run(
             "approved_tools": [],
         }
 
+    settings = get_settings()
+    budget = (
+        payload.budget.model_dump()
+        if payload.budget is not None
+        else {
+            "max_total_tokens": settings.agent_run_max_total_tokens,
+            "max_cost_usd": settings.agent_run_max_cost_usd,
+        }
+    )
     run = AgentRun(
         workspace_id=context.workspace_id,
         project_id=project_id,
@@ -162,6 +169,7 @@ async def create_agent_run(
         plan_snapshot=plan_snapshot,
         plan_content_hash=plan_content_hash,
         tool_scope=tool_scope,
+        budget=budget,
     )
     session.add(run)
     await session.commit()
@@ -180,8 +188,7 @@ async def list_agent_runs(
     agent_slug: str | None = None,
     limit: int = 50,
 ) -> list[AgentRun]:
-    query = select(AgentRun).where(
-        AgentRun.workspace_id == context.workspace_id)
+    query = select(AgentRun).where(AgentRun.workspace_id == context.workspace_id)
     if project_id is not None:
         query = query.where(AgentRun.project_id == project_id)
     if issue_id is not None:
@@ -211,8 +218,7 @@ def _decode_run_cursor(cursor: str) -> tuple[datetime, uuid.UUID]:
         timestamp, run_id = raw.rsplit("|", 1)
         return datetime.fromisoformat(timestamp), uuid.UUID(run_id)
     except (ValueError, UnicodeDecodeError) as exc:
-        raise HTTPException(
-            status_code=422, detail="Invalid run cursor") from exc
+        raise HTTPException(status_code=422, detail="Invalid run cursor") from exc
 
 
 @router.get("/agent-runs/page", response_model=AgentRunPage)
@@ -228,8 +234,7 @@ async def page_agent_runs(
     limit: int = 30,
 ) -> AgentRunPage:
     page_size = min(max(limit, 1), 100)
-    query = select(AgentRun).where(
-        AgentRun.workspace_id == context.workspace_id)
+    query = select(AgentRun).where(AgentRun.workspace_id == context.workspace_id)
     if project_id is not None:
         query = query.where(AgentRun.project_id == project_id)
     if issue_id is not None:
@@ -249,16 +254,14 @@ async def page_agent_runs(
             )
         )
     result = await session.scalars(
-        query.order_by(AgentRun.created_at.desc(),
-                       AgentRun.id.desc()).limit(page_size + 1)
+        query.order_by(AgentRun.created_at.desc(), AgentRun.id.desc()).limit(page_size + 1)
     )
     rows = list(result.all())
     has_more = len(rows) > page_size
     items = rows[:page_size]
     return AgentRunPage(
         items=[AgentRunRead.model_validate(item) for item in items],
-        next_cursor=_encode_run_cursor(
-            items[-1]) if has_more and items else None,
+        next_cursor=_encode_run_cursor(items[-1]) if has_more and items else None,
     )
 
 
@@ -311,8 +314,7 @@ async def cancel_agent_run(
             run_id=run.id,
             sequence=int(last_sequence or 0) + 1,
             type="run.cancelled",
-            payload={"status": "cancelled",
-                     "actor_user_id": str(context.user_id)},
+            payload={"status": "cancelled", "actor_user_id": str(context.user_id)},
         )
     )
     await session.commit()
@@ -341,12 +343,10 @@ async def retry_agent_run(
 ) -> AgentRun:
     original = await read_agent_run(run_id, session, context)
     if original.status not in TERMINAL_STATUSES:
-        raise HTTPException(
-            status_code=409, detail="Only terminal runs can be retried")
+        raise HTTPException(status_code=409, detail="Only terminal runs can be retried")
     definition = await session.get(AgentDefinition, original.agent_definition_id)
     if definition is None or not definition.is_active:
-        raise HTTPException(
-            status_code=409, detail="The original agent is not available")
+        raise HTTPException(status_code=409, detail="The original agent is not available")
 
     external_execution = original.mode in {"execute", "revise"}
     approval_artifact = None
@@ -359,17 +359,14 @@ async def retry_agent_run(
     }
     if external_execution:
         if original.source_artifact_id is None:
-            raise HTTPException(
-                status_code=409, detail="Execution plan is missing")
+            raise HTTPException(status_code=409, detail="Execution plan is missing")
         plan = await session.get(Artifact, original.source_artifact_id)
         if plan is None or plan.approval_status != "approved":
-            raise HTTPException(
-                status_code=409, detail="Execution plan is no longer approved")
+            raise HTTPException(status_code=409, detail="Execution plan is no longer approved")
         if original.pull_request_id is not None:
             pull_request = await session.get(ExternalPullRequest, original.pull_request_id)
             if pull_request is None or pull_request.state != "open" or pull_request.merged:
-                raise HTTPException(
-                    status_code=409, detail="The pull request is not open")
+                raise HTTPException(status_code=409, detail="The pull request is not open")
             tool_scope["branch"] = pull_request.head_branch
         else:
             issue_number = ""
@@ -416,6 +413,7 @@ async def retry_agent_run(
         plan_snapshot=original.plan_snapshot,
         plan_content_hash=original.plan_content_hash,
         tool_scope=tool_scope,
+        budget=dict(original.budget or {}),
     )
     session.add(retry)
     await session.flush()
@@ -474,6 +472,19 @@ async def list_tool_invocations(
     return list(result.all())
 
 
+@router.get("/agent-runs/{run_id}/usage", response_model=list[RunUsageEventRead])
+async def list_run_usage(
+    run_id: uuid.UUID,
+    session: SessionDep,
+    context: ContextDep,
+) -> list[RunUsageEvent]:
+    await read_agent_run(run_id, session, context)
+    result = await session.scalars(
+        select(RunUsageEvent).where(RunUsageEvent.run_id == run_id).order_by(RunUsageEvent.sequence)
+    )
+    return list(result.all())
+
+
 @router.get("/agent-runs/{run_id}/artifacts", response_model=list[ArtifactRead])
 async def list_run_artifacts(
     run_id: uuid.UUID,
@@ -482,8 +493,7 @@ async def list_run_artifacts(
 ) -> list[Artifact]:
     await read_agent_run(run_id, session, context)
     result = await session.scalars(
-        select(Artifact).where(Artifact.run_id ==
-                               run_id).order_by(Artifact.created_at)
+        select(Artifact).where(Artifact.run_id == run_id).order_by(Artifact.created_at)
     )
     return list(result.all())
 
@@ -589,8 +599,7 @@ async def list_inbox(
             select(Artifact)
             .where(
                 Artifact.workspace_id == context.workspace_id,
-                Artifact.kind.in_(
-                    ["implementation_plan", "continuation_plan"]),
+                Artifact.kind.in_(["implementation_plan", "continuation_plan"]),
                 Artifact.approval_status == "draft",
             )
             .order_by(Artifact.created_at.desc())
@@ -664,8 +673,7 @@ async def list_inbox(
                 id=f"feedback:{feedback.id}",
                 kind="pull_request_feedback",
                 title=f"New feedback on PR #{pull_request.number}",
-                description=feedback.body[:
-                                          500] or f"{feedback.kind} by {feedback.author}",
+                description=feedback.body[:500] or f"{feedback.kind} by {feedback.author}",
                 severity="info",
                 created_at=feedback.provider_created_at or feedback.created_at,
                 project_id=pull_request.project_id,

@@ -12,6 +12,7 @@ from control_center import __version__
 from control_center.api.router import api_router
 from control_center.config import get_settings
 from control_center.db import SessionLocal
+from control_center.rate_limit import RateLimitMiddleware
 from control_center.services.storage import ensure_artifact_bucket
 from control_center.services.tenancy import ensure_seed_data
 
@@ -47,6 +48,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.add_middleware(RateLimitMiddleware)
 app.add_middleware(
     SessionMiddleware,
     secret_key=settings.secret_key,

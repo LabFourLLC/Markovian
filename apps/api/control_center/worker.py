@@ -22,6 +22,7 @@ from control_center.models import (
     ModelProfile,
     Proposal,
     RunEvent,
+    RunUsageEvent,
     ToolInvocation,
     WebhookDelivery,
 )
@@ -42,6 +43,7 @@ from control_center.services.pull_requests import (
     upsert_pull_request,
 )
 from control_center.services.resources import get_linked_repository
+from control_center.services.retention import prune_retention
 
 logger = logging.getLogger(__name__)
 TERMINAL_STATUSES = {"succeeded", "failed", "cancelled", "timed_out"}
@@ -122,8 +124,7 @@ class RunWorker:
                     await session.rollback()
                     await self._fail_run(run_id, "The source implementation plan is not approved")
                     return
-                current_hash = hashlib.sha256(
-                    plan.content.encode("utf-8")).hexdigest()
+                current_hash = hashlib.sha256(plan.content.encode("utf-8")).hexdigest()
                 if run.plan_content_hash and current_hash != run.plan_content_hash:
                     await session.rollback()
                     await self._fail_run(
@@ -190,12 +191,10 @@ class RunWorker:
                                 + resource.url.removeprefix("https://")
                                 + ".git"
                             )
-                        clone_branch = resource.resource_metadata.get(
-                            "default_branch")
+                        clone_branch = resource.resource_metadata.get("default_branch")
                         workspace_root = Path("/work/repo")
                     elif definition.slug in {"software-engineer", "code-reviewer"}:
-                        raise RuntimeError(
-                            "This agent requires a linked repository")
+                        raise RuntimeError("This agent requires a linked repository")
                     branch = (
                         str(run.tool_scope.get("branch"))
                         if run.mode in {"execute", "revise"} and run.tool_scope.get("branch")
@@ -206,8 +205,7 @@ class RunWorker:
                         capability_token,
                         repository_url=repository_url,
                         clone_token=clone_token,
-                        clone_branch=str(
-                            clone_branch) if clone_branch else None,
+                        clone_branch=str(clone_branch) if clone_branch else None,
                         branch=branch,
                         resume_branch=run.mode == "revise",
                     )
@@ -245,6 +243,7 @@ class RunWorker:
             await session.commit()
             content_buffer = ""
             terminal = False
+            usage_sequence = 0
 
             try:
                 async with asyncio.timeout(self.settings.agent_run_timeout_seconds):
@@ -260,6 +259,77 @@ class RunWorker:
                             return
 
                         event_type = str(event.get("type", "runtime.event"))
+                        if event_type == "debug" and event.get("label") == "llm_chunk":
+                            data = event.get("data") or {}
+                            raw_usage = data.get("usage") if isinstance(data, dict) else None
+                            if isinstance(raw_usage, dict):
+                                usage_sequence += 1
+                                prompt_tokens = int(raw_usage.get("prompt_tokens") or 0)
+                                completion_tokens = int(raw_usage.get("completion_tokens") or 0)
+                                total_tokens = int(
+                                    raw_usage.get("total_tokens")
+                                    or prompt_tokens + completion_tokens
+                                )
+                                reasoning_tokens = int(raw_usage.get("reasoning_tokens") or 0)
+                                cost = (
+                                    prompt_tokens
+                                    * self.settings.agent_input_cost_per_million_tokens
+                                    + completion_tokens
+                                    * self.settings.agent_output_cost_per_million_tokens
+                                ) / 1_000_000
+                                session.add(
+                                    RunUsageEvent(
+                                        workspace_id=run.workspace_id,
+                                        run_id=run.id,
+                                        sequence=usage_sequence,
+                                        provider=model_profile.provider
+                                        if model_profile is not None
+                                        else "",
+                                        model=model_profile.model
+                                        if model_profile is not None
+                                        else "",
+                                        prompt_tokens=prompt_tokens,
+                                        completion_tokens=completion_tokens,
+                                        total_tokens=total_tokens,
+                                        reasoning_tokens=reasoning_tokens,
+                                        estimated_cost_usd=cost,
+                                    )
+                                )
+                                aggregate = dict(run.usage or {})
+                                aggregate["llm_calls"] = int(aggregate.get("llm_calls", 0)) + 1
+                                for key, value in (
+                                    ("prompt_tokens", prompt_tokens),
+                                    ("completion_tokens", completion_tokens),
+                                    ("total_tokens", total_tokens),
+                                    ("reasoning_tokens", reasoning_tokens),
+                                ):
+                                    aggregate[key] = int(aggregate.get(key, 0)) + value
+                                aggregate["estimated_cost_usd"] = round(
+                                    float(aggregate.get("estimated_cost_usd", 0.0)) + cost,
+                                    8,
+                                )
+                                run.usage = aggregate
+                                # Flush before the next runtime event refreshes
+                                # the run row, otherwise the aggregate is lost.
+                                await session.flush()
+                                budget = dict(run.budget or {})
+                                token_budget = int(budget.get("max_total_tokens") or 0)
+                                cost_budget = float(budget.get("max_cost_usd") or 0)
+                                if (
+                                    token_budget > 0 and aggregate["total_tokens"] > token_budget
+                                ) or (
+                                    cost_budget > 0
+                                    and aggregate["estimated_cost_usd"] > cost_budget
+                                ):
+                                    await session.commit()
+                                    raise RuntimeError(
+                                        "Run budget exceeded: "
+                                        f"{aggregate['total_tokens']} tokens, "
+                                        f"${aggregate['estimated_cost_usd']:.6f} estimated"
+                                    )
+                            # Debug chunks can contain raw provider payloads;
+                            # use them for metering but do not persist them.
+                            continue
                         if event_type == "start":
                             run.pyagent_run_id = event.get("run_id")
                             await emit(
@@ -294,8 +364,7 @@ class RunWorker:
                                     name="Implementation plan",
                                     uri="",
                                     content=response,
-                                    artifact_metadata={
-                                        "agent": definition.slug},
+                                    artifact_metadata={"agent": definition.slug},
                                 )
                                 session.add(artifact)
                                 await session.flush()
@@ -309,12 +378,10 @@ class RunWorker:
                                 )
                             if definition.slug == "project-planner":
                                 proposal = await session.scalar(
-                                    select(Proposal).where(
-                                        Proposal.run_id == run.id)
+                                    select(Proposal).where(Proposal.run_id == run.id)
                                 )
                                 if proposal is None:
-                                    summary, operations = parse_agent_plan(
-                                        response)
+                                    summary, operations = parse_agent_plan(response)
                                     proposal = Proposal(
                                         workspace_id=run.workspace_id,
                                         run_id=run.id,
@@ -355,8 +422,7 @@ class RunWorker:
                             await emit("run.completed", {"status": "succeeded"})
                             terminal = True
                         elif event_type == "error":
-                            raise RuntimeError(
-                                str(event.get("message", "PyAgent run failed")))
+                            raise RuntimeError(str(event.get("message", "PyAgent run failed")))
                         else:
                             await emit(f"runtime.{event_type}", dict(event))
                         await session.commit()
@@ -365,8 +431,7 @@ class RunWorker:
                     await session.refresh(run)
                     if run.status == "cancelled":
                         return
-                    raise RuntimeError(
-                        "Agent runtime ended without a terminal event")
+                    raise RuntimeError("Agent runtime ended without a terminal event")
             except TimeoutError:
                 await session.rollback()
                 await self._fail_run(run_id, "Agent run timed out", timed_out=True)
@@ -383,8 +448,7 @@ class RunWorker:
                     try:
                         await executor.stop_run(run_id)
                     except Exception as exc:
-                        logger.warning(
-                            "Failed to stop executor for %s: %s", run_id, exc)
+                        logger.warning("Failed to stop executor for %s: %s", run_id, exc)
 
     async def _finalize_execution(
         self,
@@ -398,8 +462,7 @@ class RunWorker:
         emit,
     ) -> None:
         if linked is None or clone_token is None:
-            raise RuntimeError(
-                "Execution requires a linked repository and credential")
+            raise RuntimeError("Execution requires a linked repository and credential")
         branch = str(run.tool_scope.get("branch") or "")
         if not branch:
             raise RuntimeError("Execution branch is missing")
@@ -418,8 +481,7 @@ class RunWorker:
             base_branch=base_branch,
         )
         if not artifacts.get("has_changes"):
-            raise RuntimeError(
-                "Execution completed without producing any changes")
+            raise RuntimeError("Execution completed without producing any changes")
         push_token = await get_git_connector(connection.provider).get_access_token(connection)
         await executor.push_branch(run.id, token=push_token, branch=branch)
 
@@ -509,8 +571,7 @@ class RunWorker:
                 tool_name=(
                     "github.open_pull_request" if created_pr else "github.update_pull_request"
                 ),
-                arguments={"title": title,
-                           "head": branch, "base": base_branch},
+                arguments={"title": title, "head": branch, "base": base_branch},
                 status="succeeded",
                 result={"number": pr.number, "url": pr.url},
                 external_ref=pr.url,
@@ -565,11 +626,9 @@ class RunWorker:
     ) -> None:
         tracked = await session.get(ExternalPullRequest, run.pull_request_id)
         if tracked is None:
-            raise RuntimeError(
-                "The continuation pull request no longer exists")
+            raise RuntimeError("The continuation pull request no longer exists")
         if tracked.head_branch != branch:
-            raise RuntimeError(
-                "Continuation branch does not match the tracked pull request")
+            raise RuntimeError("Continuation branch does not match the tracked pull request")
         connector = get_git_connector(connection.provider)
         payload = await connector.request(
             connection,
@@ -597,11 +656,9 @@ class RunWorker:
         if run.pull_request_id is not None:
             tracked = await session.get(ExternalPullRequest, run.pull_request_id)
             if tracked is None:
-                raise RuntimeError(
-                    "The continuation pull request no longer exists")
+                raise RuntimeError("The continuation pull request no longer exists")
             if tracked.head_branch != branch:
-                raise RuntimeError(
-                    "Continuation branch does not match the tracked pull request")
+                raise RuntimeError("Continuation branch does not match the tracked pull request")
             if tracked.state != "open" or tracked.merged:
                 raise RuntimeError("The pull request is no longer open")
             payload = await connector.request(
@@ -735,8 +792,7 @@ class RunWorker:
                         failed.processing_attempts = attempt
                         failed.processing_error = str(exc)[:4000]
                         await session.commit()
-                    logger.warning(
-                        "Webhook delivery %s failed: %s", delivery_id, exc)
+                    logger.warning("Webhook delivery %s failed: %s", delivery_id, exc)
         return processed
 
     async def reconcile_pull_requests(self, *, limit: int = 10) -> int:
@@ -759,6 +815,14 @@ class RunWorker:
                     )
         return reconciled
 
+    async def apply_retention(self) -> dict[str, int]:
+        async with self.session_factory() as session:
+            removed = await prune_retention(session)
+            await session.commit()
+            if any(removed.values()):
+                logger.info("Retention removed %s", removed)
+            return removed
+
     async def recover_interrupted_runs(self) -> None:
         """Fail runs left active by a previous worker process.
 
@@ -767,8 +831,7 @@ class RunWorker:
         """
         async with self.session_factory() as session, session.begin():
             result = await session.scalars(
-                select(AgentRun).where(
-                    AgentRun.status.in_(["preparing", "running"]))
+                select(AgentRun).where(AgentRun.status.in_(["preparing", "running"]))
             )
             interrupted = list(result.all())
             for run in interrupted:
@@ -792,15 +855,14 @@ class RunWorker:
                     )
                 )
             if interrupted:
-                logger.warning(
-                    "Recovered %d interrupted agent runs", len(interrupted))
+                logger.warning("Recovered %d interrupted agent runs", len(interrupted))
 
     async def run_forever(self) -> None:
-        logger.info("Agent worker started with runtime=%s",
-                    type(self.runtime).__name__)
+        logger.info("Agent worker started with runtime=%s", type(self.runtime).__name__)
         await self.recover_interrupted_runs()
         loop = asyncio.get_running_loop()
         next_reconcile = 0.0
+        next_retention = 0.0
         while True:
             run_id = await self.claim_next_run()
             if run_id is not None:
@@ -810,20 +872,21 @@ class RunWorker:
                     # execute() owns a session that is closed during unwinding.
                     # Record failures here so setup errors cannot strand a run
                     # or terminate the worker loop.
-                    logger.exception(
-                        "Unhandled error executing run %s", run_id)
+                    logger.exception("Unhandled error executing run %s", run_id)
                     await self._fail_run(run_id, f"Worker execution failed: {exc}")
                 continue
             await self.process_pending_webhooks()
             if loop.time() >= next_reconcile:
                 await self.reconcile_pull_requests()
                 next_reconcile = loop.time() + 60
+            if loop.time() >= next_retention:
+                await self.apply_retention()
+                next_retention = loop.time() + 24 * 60 * 60
             await asyncio.sleep(1.0)
 
 
 async def main() -> None:
-    logging.basicConfig(level=logging.INFO,
-                        format="%(asctime)s %(levelname)s %(message)s")
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     worker = RunWorker()
     await worker.run_forever()
 

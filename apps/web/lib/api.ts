@@ -207,6 +207,7 @@ export type AgentRun = {
   retry_of_run_id: string | null;
   cancel_requested_at: string | null;
   usage: Record<string, unknown>;
+  budget: { max_total_tokens?: number; max_cost_usd?: number };
   created_at: string;
   started_at: string | null;
   completed_at: string | null;
@@ -317,6 +318,20 @@ export type RunEvent = {
   sequence: number;
   type: string;
   payload: Record<string, unknown>;
+  created_at: string;
+};
+
+export type RunUsageEvent = {
+  id: string;
+  run_id: string;
+  sequence: number;
+  provider: string;
+  model: string;
+  prompt_tokens: number;
+  completion_tokens: number;
+  total_tokens: number;
+  reasoning_tokens: number;
+  estimated_cost_usd: number;
   created_at: string;
 };
 
@@ -617,6 +632,9 @@ export const getRunEvents = (runId: string, after = 0) =>
 
 export const getRunToolInvocations = (runId: string) =>
   api<ToolInvocation[]>(`/api/v1/agent-runs/${runId}/tool-invocations`);
+
+export const getRunUsage = (runId: string) =>
+  api<RunUsageEvent[]>(`/api/v1/agent-runs/${runId}/usage`);
 
 export const getProposals = (projectId?: string, status = "pending") => {
   const params = new URLSearchParams({ status });

@@ -26,10 +26,10 @@ The repository is no longer an empty scaffold. It contains a working private-ser
 | Approved execution to draft PR | Done | Branch, edits/tests, commit, push, draft PR, patch/summary artifacts |
 | PR/check synchronization | Done | Webhook processing, polling fallback, issue/board UI, GitHub Actions checks, and review state verified live |
 | Review-feedback continuation | Done | Approval-bound same-branch/same-PR continuation verified against a private GitHub repository |
-| Run Center and Inbox | In progress | APIs exercised live; dedicated browser E2E coverage remains |
+| Run Center and Inbox | Done | Browser-tested operations, SSE replay, usage/budget visibility, retry/cancel |
 | Hugging Face Jobs + W&B execution | Next | Model providers work; job/experiment connectors are not implemented |
 | Multi-worker leases/HA | Later | Single worker with startup recovery |
-| Production hardening | In progress | Security model documented; egress policy, backups, evals, and Playwright remain |
+| Production hardening | In progress | Egress proxy, budgets, rate limits, retention, Playwright, and backup drills implemented; evals and threat review remain |
 
 See `README.md` for operating instructions and `docs/` for API, operations, security, and ADRs.
 
@@ -63,7 +63,7 @@ Evidence can be a pull request, passing tests, a dataset analysis, an experiment
 
 **Issue → read-only implementation plan → approval → isolated edit/test → agent branch → draft PR → evidence**
 
-Implemented and exercised against `jacobrenn/PersonalCloud`:
+Implemented and exercised against `jacobrenn/PersonalCloud` and the disposable private `jacobrenn/TestRepo` validation repository:
 
 - GitHub App installation and repository linking
 - isolated clone and read-only planning
@@ -103,16 +103,19 @@ Background worker
   └── Docker executor for isolated coding runs
         |
         v
-Per-run agent environment
+Per-run agent environment (internal networks only)
   ├── PyAgent + isolated workspace
   ├── Git clone and tool execution
   └── Run-scoped MCP configuration
         |
+        +----------------> Internal tool gateway
+        |                   ├── Project tools
+        |                   ├── GitHub tools
+        |                   └── Future HF/W&B tools
+        |
         v
-Internal tool gateway
-  ├── Project tools
-  ├── GitHub tools
-  └── Future HF/W&B tools
+Allowlisting egress proxy
+  └── Model providers, GitHub, package registries
 ```
 
 ### Stack
@@ -137,6 +140,7 @@ Internal tool gateway
 - The browser talks only to the application API.
 - The executor is the only service with Docker socket access.
 - Agent containers are non-root, use read-only root filesystems, drop capabilities, and have resource limits.
+- Agent containers attach only to internal Docker networks; the egress proxy denies arbitrary internet access and private-address targets by default.
 - The application persists run state independently of PyAgent logs or checkpoints.
 
 ## 5. Implemented domain model
@@ -285,10 +289,12 @@ Completed live validation:
 - Requested-change feedback → approved continuation on the same branch and PR
 - Private-repository clone, branch resume, retry, and event sequencing
 
-Remaining validation:
+Completed hardening validation:
 
-- Exercise signed webhook delivery through public ingress
-- Add Playwright coverage for the browser workflow
+- Signed webhook delivery exercised through a temporary public HTTPS tunnel
+- Playwright coverage for planning, execution, feedback continuation, Run Center, and Inbox
+- Internal-network egress denial and allowlisted provider access
+- Backup/restore, budget, rate-limit, retention, and tenant-isolation tests
 
 ### Phase 4: Hugging Face Jobs + W&B — Next
 
@@ -303,45 +309,46 @@ Remaining validation:
 Done:
 
 - Authentication, authorization, and encrypted provider credentials
-- Non-root isolated execution and run-scoped tool capabilities
+- Non-root isolated execution, internal agent networks, and an allowlisting egress proxy
+- Run-scoped tool capabilities and independent policy enforcement
+- Token/cost usage accounting and per-run budget guards
+- API rate limits, retention jobs, and cursor pagination
+- Playwright browser tests and PostgreSQL `SKIP LOCKED` integration coverage
+- Signed-webhook ingress smoke script and backup/restore drill
 - Basic audit records and recovery of interrupted runs
 
 Remaining:
 
-- Network egress restrictions and stronger sandbox validation
-- Multi-worker leases/heartbeats
-- Backups/restore, retention, rate limits, and pagination
-- Playwright end-to-end tests and PostgreSQL integration tests
-- Agent evaluations, cost accounting, and threat-model review
+- Multi-worker leases/heartbeats and a shared rate limiter
+- Broader connector contract and sandbox-escape coverage
+- Agent evaluations and independent threat-model review
 
 ## 10. Recommended next steps
 
-1. **Finish browser and webhook hardening**
-   - Verify signed webhook delivery through public ingress.
-   - Add Playwright coverage for planning, approval, execution, feedback, and Run Center.
-   - Exercise cancellation races, retries, and worker recovery.
-
-2. **Hugging Face Jobs + W&B vertical slice**
+1. **Hugging Face Jobs + W&B vertical slice**
    - Implement the experiment specification, approval, job submission, tracking, and result summary.
 
-3. **Hardening and evaluation**
-   - PostgreSQL integration tests, egress controls, backups, and agent benchmarks.
+2. **Hardening and evaluation**
+   - Broaden connector contract and sandbox-escape coverage.
+   - Add nightly agent evaluations and complete independent threat-model review.
+   - Add multi-worker leases/heartbeats and shared rate limiting when scaling requires them.
 
 ## 11. Testing and evaluation
 
 Current coverage:
 
-- 28 backend tests plus an optional PostgreSQL integration test covering work graph, auth, model profiles, integrations, tool gateway, planning, execution provenance, PR synchronization/continuation, Run Center operations, executor regressions, recovery, and `SKIP LOCKED` claiming
+- 35 backend tests plus an optional PostgreSQL integration test covering work graph, auth, model profiles, integrations, tool gateway, planning, execution provenance, PR synchronization/continuation, Run Center operations, executor regressions, recovery, budgets, retention, rate limits, egress policy, tenant isolation, and `SKIP LOCKED` claiming
+- 4 Playwright browser tests covering planning, issue execution, PR feedback continuation, Run Center, and Inbox
+- Signed-webhook ingress smoke script exercised through a temporary HTTPS tunnel
+- PostgreSQL backup/restore drill with row-count verification
 - Frontend TypeScript checks and production builds
 - Manual Docker end-to-end verification of planning, approval, execution, and draft-PR creation
 - `npm audit` clean at the time of writing
 
 Still needed:
 
-- Broader PostgreSQL-backed integration coverage beyond the run-claiming test
-- Playwright browser tests
-- Connector contract tests against recorded provider responses
-- Sandbox escape/egress tests
+- Broader PostgreSQL-backed integration and connector contract coverage
+- Additional sandbox escape and egress regression cases
 - Nightly agent evaluations for bug fixes, features, and experiment jobs
 
 Track task success, PR acceptance/rework, human interventions, time to reviewable result, cost per accepted result, and policy violations.
@@ -383,9 +390,10 @@ Track task success, PR acceptance/rework, human interventions, time to reviewabl
 - `docs/adr/0007-provider-connectors-and-model-profiles.md`
 - `docs/adr/0008-approved-execution-and-draft-prs.md`
 - `docs/adr/0009-pr-feedback-continuations.md`
+- `docs/adr/0010-agent-egress-and-usage-budgets.md`
 
 ## 15. Definition of the next milestone
 
 The next milestone is complete when:
 
-> A user can take an issue from approved plan to draft PR, see live PR/check status in the issue, and ask an agent to address review feedback on the same branch—without leaving the control center and with every external action auditable.
+> A user can take an experiment issue from an approved experiment specification to an approved Hugging Face Job with W&B tracking, then attach a reproducible result summary to the issue or deliverable—without leaving the control center, within an explicit budget, and with every external action auditable.

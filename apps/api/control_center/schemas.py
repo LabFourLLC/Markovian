@@ -158,6 +158,11 @@ class AgentDefinitionRead(ORMModel):
     is_active: bool
 
 
+class RunBudget(BaseModel):
+    max_total_tokens: int = Field(default=0, ge=0)
+    max_cost_usd: float = Field(default=0, ge=0)
+
+
 class AgentRunCreate(BaseModel):
     agent_slug: str = "project-planner"
     prompt: str = Field(min_length=1, max_length=20_000)
@@ -165,6 +170,7 @@ class AgentRunCreate(BaseModel):
     issue_id: uuid.UUID | None = None
     plan_artifact_id: uuid.UUID | None = None
     mode: Literal["ask", "plan", "execute", "review"] = "plan"
+    budget: RunBudget | None = None
 
 
 class AgentRunRead(ORMModel):
@@ -187,6 +193,7 @@ class AgentRunRead(ORMModel):
     retry_of_run_id: uuid.UUID | None
     cancel_requested_at: datetime | None
     usage: dict[str, Any]
+    budget: dict[str, Any]
     created_at: datetime
     started_at: datetime | None
     completed_at: datetime | None
@@ -195,6 +202,20 @@ class AgentRunRead(ORMModel):
 class AgentRunPage(BaseModel):
     items: list[AgentRunRead]
     next_cursor: str | None = None
+
+
+class RunUsageEventRead(ORMModel):
+    id: uuid.UUID
+    run_id: uuid.UUID
+    sequence: int
+    provider: str
+    model: str
+    prompt_tokens: int
+    completion_tokens: int
+    total_tokens: int
+    reasoning_tokens: int
+    estimated_cost_usd: float
+    created_at: datetime
 
 
 class RunEventRead(ORMModel):
@@ -249,8 +270,7 @@ class ProjectResourceLinkRead(BaseModel):
 
 
 class ModelProfileCreate(BaseModel):
-    name: str = Field(min_length=2, max_length=100,
-                      pattern=r"^[a-z][a-z0-9-]+$")
+    name: str = Field(min_length=2, max_length=100, pattern=r"^[a-z][a-z0-9-]+$")
     provider: Literal[
         "huggingface",
         "openai",
@@ -508,8 +528,7 @@ class UserCreateRequest(BaseModel):
 
 
 class UserUpdateRequest(BaseModel):
-    display_name: str | None = Field(
-        default=None, min_length=1, max_length=200)
+    display_name: str | None = Field(default=None, min_length=1, max_length=200)
     role: Literal["owner", "admin", "member"] | None = None
     is_active: bool | None = None
 

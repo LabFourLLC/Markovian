@@ -13,6 +13,7 @@ This runbook covers the private Docker Compose deployment. It is not a productio
 | `worker` | Run claiming, streaming, execution finalization | container logs |
 | `pyagent` | Shared planning runtime | private `/health` |
 | `tool-gateway` | Run-scoped MCP tools | private `/health` |
+| `egress-proxy` | Allowlisted model/provider egress | TCP `3128` on internal networks |
 | `executor` | Isolated agent containers | private `/health` |
 | `postgres` | System of record | `pg_isready` |
 | `rustfs` | S3-compatible artifacts | console on `127.0.0.1:19001` |
@@ -73,6 +74,13 @@ Important `.env` values:
 | `EXECUTOR_SHARED_SECRET` | Worker-to-executor authentication |
 | `AGENT_RUN_TIMEOUT_SECONDS` | Outer run timeout, including unlimited tool loops |
 | `PYAGENT_MAX_ITERATIONS` | Default PyAgent tool-loop limit; `-1` is unlimited |
+| `AGENT_EGRESS_ALLOWED_DOMAINS` | Comma-separated model/provider/GitHub domains available through the egress proxy |
+| `AGENT_EGRESS_ALLOW_PRIVATE_HOSTS` | Explicit hosts allowed to resolve to private addresses |
+| `AGENT_RUN_MAX_TOTAL_TOKENS` | Default per-run token budget; `0` is unlimited |
+| `AGENT_RUN_MAX_COST_USD` | Default per-run estimated-cost budget; `0` is unlimited |
+| `AGENT_INPUT_COST_PER_MILLION_TOKENS` / `AGENT_OUTPUT_COST_PER_MILLION_TOKENS` | Rates used for cost estimates |
+| `RATE_LIMIT_*` | Process-local API/auth/webhook rate limits |
+| `RETENTION_*` | Webhook, run-event, and feedback retention windows |
 | `ISOLATED_AGENT_SLUGS` | Roles that use per-run containers |
 
 Model profiles and GitHub App credentials are stored in PostgreSQL, not `.env`.
@@ -106,6 +114,16 @@ Back up the named volumes with your normal Docker volume backup process. At mini
 - `agent-workspaces` if retained workspaces matter
 
 Test restores regularly. Database backups do not include RustFS objects or PyAgent profile files.
+
+### Automated restore drill
+
+Run the non-destructive restore verification against the Compose deployment:
+
+```bash
+make backup-drill
+```
+
+The script dumps PostgreSQL, restores into a temporary database, compares row counts for core tables, verifies the Alembic revision, and drops the temporary database.
 
 ## Upgrades
 
@@ -146,6 +164,26 @@ GET /api/v1/agent-runs/{id}
 GET /api/v1/agent-runs/{id}/events
 GET /api/v1/agent-runs/{id}/tool-invocations
 ```
+
+### Run hardening checks
+
+```bash
+make test-api          # unit/integration tests
+make test-e2e          # Playwright browser tests
+make backup-drill      # PostgreSQL restore verification
+```
+
+`test-e2e` expects the stack at `E2E_BASE_URL` (default `http://127.0.0.1:13000`). Set `E2E_SESSION_TOKEN` for authenticated stacks.
+
+### Verify public webhook ingress
+
+Start a temporary HTTPS tunnel to the API, then run:
+
+```bash
+make webhook-smoke WEBHOOK_PUBLIC_BASE_URL=https://your-tunnel.example
+```
+
+The smoke test sends a signed synthetic PR event through the public URL, verifies deduplication, waits for worker processing, and removes its test records.
 
 ### Clean up stale agent containers
 
@@ -205,7 +243,7 @@ The worker retries failed webhook processing up to five attempts. A rejected sig
 
 ### Upgrade GitHub App event subscriptions
 
-New manifests subscribe to `pull_request_review` and `pull_request_review_comment` in addition to PR, check, and issue-comment events. An existing GitHub App may require an organization/account owner to approve the new event subscriptions before review feedback is delivered.
+New manifests subscribe to `pull_request_review` and `pull_request_review_comment` in addition to PR, check, and issue-comment events. For an existing GitHub App, add these events in the App settings first; the account/organization owner may then need to approve the changed installation permissions.
 
 ### Model profile deleted but agent still references it
 
@@ -218,6 +256,7 @@ docker compose logs -f api
 docker compose logs -f worker
 docker compose logs -f executor
 docker compose logs -f tool-gateway
+docker compose logs -f egress-proxy
 docker compose logs -f pyagent
 ```
 

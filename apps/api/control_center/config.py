@@ -77,6 +77,33 @@ class Settings(BaseSettings):
     agent_definitions_dir: Path = Path("packages/agent-definitions")
     agent_workspace_root: Path = Path("/work")
     agent_run_timeout_seconds: int = 900
+    agent_run_max_total_tokens: int = 0
+    agent_run_max_cost_usd: float = 0.0
+    agent_input_cost_per_million_tokens: float = 0.0
+    agent_output_cost_per_million_tokens: float = 0.0
+
+    # Isolated agent containers use an internal egress network and an
+    # allowlisting HTTP CONNECT proxy for model/provider access.
+    agent_egress_network: str = ""
+    agent_tool_network: str = ""
+    agent_http_proxy: str = "http://egress-proxy:3128"
+    agent_egress_allowed_domains: str = (
+        "api.openai.com,router.huggingface.co,huggingface.co,github.com,"
+        "api.github.com,objects.githubusercontent.com,codeload.github.com,"
+        "pypi.org,files.pythonhosted.org"
+    )
+    agent_egress_allow_private_hosts: str = ""
+
+    rate_limit_enabled: bool = True
+    rate_limit_api_per_minute: int = 300
+    rate_limit_auth_per_minute: int = 30
+    rate_limit_webhook_per_minute: int = 120
+    rate_limit_trust_proxy: bool = False
+
+    retention_enabled: bool = True
+    retention_webhook_days: int = 30
+    retention_run_event_days: int = 90
+    retention_feedback_days: int = 90
 
     default_workspace_name: str = "My Team"
     default_workspace_slug: str = "my-team"
@@ -84,8 +111,7 @@ class Settings(BaseSettings):
     default_user_name: str = "Team Owner"
 
     cors_origins: list[str] = Field(
-        default_factory=lambda: [
-            "http://localhost:3000", "http://localhost:13000"]
+        default_factory=lambda: ["http://localhost:3000", "http://localhost:13000"]
     )
 
 

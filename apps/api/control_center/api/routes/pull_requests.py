@@ -7,6 +7,7 @@ from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import or_, select
 
 from control_center.api.deps import ContextDep, SessionDep
+from control_center.config import get_settings
 from control_center.models import (
     AgentDefinition,
     AgentRun,
@@ -141,8 +142,7 @@ async def sync_pull_request_now(
         await session.commit()
     except Exception as exc:
         await session.rollback()
-        raise HTTPException(
-            status_code=502, detail=f"Pull-request sync failed: {exc}") from exc
+        raise HTTPException(status_code=502, detail=f"Pull-request sync failed: {exc}") from exc
     await session.refresh(pull_request)
     return pull_request
 
@@ -160,11 +160,9 @@ async def create_pull_request_continuation(
 ) -> PullRequestContinuationRead:
     pull_request = await get_pull_request(session, context.workspace_id, pull_request_id)
     if pull_request.issue_id is None:
-        raise HTTPException(
-            status_code=409, detail="Pull request is not linked to an issue")
+        raise HTTPException(status_code=409, detail="Pull request is not linked to an issue")
     if pull_request.state != "open" or pull_request.merged:
-        raise HTTPException(
-            status_code=409, detail="Only an open pull request can be continued")
+        raise HTTPException(status_code=409, detail="Only an open pull request can be continued")
 
     selected = list(
         (
@@ -177,8 +175,7 @@ async def create_pull_request_continuation(
         ).all()
     )
     if len(selected) != len(set(payload.feedback_ids)):
-        raise HTTPException(
-            status_code=422, detail="Feedback does not belong to this pull request")
+        raise HTTPException(status_code=422, detail="Feedback does not belong to this pull request")
 
     failed_checks = list(
         (
@@ -233,8 +230,7 @@ async def create_pull_request_continuation(
         .limit(1)
     )
     if definition is None or not definition.is_active:
-        raise HTTPException(
-            status_code=409, detail="Software Engineer is not available")
+        raise HTTPException(status_code=409, detail="Software Engineer is not available")
 
     feedback_snapshots = [
         {
@@ -270,14 +266,12 @@ async def create_pull_request_continuation(
     ]
     if feedback_snapshots:
         for item in feedback_snapshots:
-            location = f" ({item['path']}:{item['line']})" if item.get(
-                "path") else ""
+            location = f" ({item['path']}:{item['line']})" if item.get("path") else ""
             content_lines.extend(
                 [f"### {item['kind']} by {item['author'] or 'unknown'}{location}", item["body"]]
             )
     else:
-        content_lines.append(
-            "No review comments selected; address the failing checks below.")
+        content_lines.append("No review comments selected; address the failing checks below.")
     if check_snapshots:
         content_lines.extend(["", "## Failing checks"])
         content_lines.extend(
@@ -308,6 +302,15 @@ async def create_pull_request_continuation(
     session.add(artifact)
     await session.flush()
 
+    settings = get_settings()
+    budget = (
+        dict(source_run.budget or {})
+        if source_run is not None and source_run.budget
+        else {
+            "max_total_tokens": settings.agent_run_max_total_tokens,
+            "max_cost_usd": settings.agent_run_max_cost_usd,
+        }
+    )
     plan_hash = hashlib.sha256(plan.content.encode("utf-8")).hexdigest()
     run = AgentRun(
         workspace_id=context.workspace_id,
@@ -324,6 +327,7 @@ async def create_pull_request_continuation(
         parent_run_id=pull_request.run_id,
         plan_snapshot=plan.content,
         plan_content_hash=plan_hash,
+        budget=budget,
         tool_scope={
             "branch": pull_request.head_branch,
             "approved_tools": [],

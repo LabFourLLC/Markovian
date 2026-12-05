@@ -118,6 +118,12 @@ class DockerRunManager:
                 '!f() { echo username=x-access-token; echo "password=$CLONE_TOKEN"; }; f'
             ),
             "PYAGENT_LOGGING": "off",
+            "HTTP_PROXY": settings.agent_http_proxy if settings.agent_egress_network else "",
+            "HTTPS_PROXY": settings.agent_http_proxy if settings.agent_egress_network else "",
+            "http_proxy": settings.agent_http_proxy if settings.agent_egress_network else "",
+            "https_proxy": settings.agent_http_proxy if settings.agent_egress_network else "",
+            "NO_PROXY": "tool-gateway,localhost,127.0.0.1",
+            "no_proxy": "tool-gateway,localhost,127.0.0.1",
             "GIT_AUTHOR_NAME": "Control Center Agent",
             "GIT_AUTHOR_EMAIL": "agent@control-center.local",
             "GIT_COMMITTER_NAME": "Control Center Agent",
@@ -149,28 +155,40 @@ class DockerRunManager:
             self.client.volumes.create(name=volume_name)
 
         try:
-            container = self.client.containers.run(
-                settings.agent_runner_image,
-                command=["sh", "-c", command],
-                name=name,
-                detach=True,
-                network=settings.executor_network,
-                environment=environment,
-                volumes={volume_name: {"bind": "/work", "mode": "rw"}},
-                working_dir="/work",
-                user="10001:10001",
-                read_only=True,
-                tmpfs={
+            run_kwargs = {
+                "command": ["sh", "-c", command],
+                "name": name,
+                "network": settings.agent_egress_network or settings.executor_network,
+                "environment": environment,
+                "volumes": {volume_name: {"bind": "/work", "mode": "rw"}},
+                "working_dir": "/work",
+                "user": "10001:10001",
+                "read_only": True,
+                "tmpfs": {
                     "/tmp": "size=512m,mode=1777",
                     "/data/pyagent": "size=64m,mode=1777",
                 },
-                cap_drop=["ALL"],
-                security_opt=["no-new-privileges:true"],
-                mem_limit=settings.agent_run_memory,
-                nano_cpus=int(settings.agent_run_cpus * 1_000_000_000),
-                pids_limit=settings.agent_run_pids_limit,
-                labels={RUN_LABEL: str(payload.run_id)},
-            )
+                "cap_drop": ["ALL"],
+                "security_opt": ["no-new-privileges:true"],
+                "mem_limit": settings.agent_run_memory,
+                "nano_cpus": int(settings.agent_run_cpus * 1_000_000_000),
+                "pids_limit": settings.agent_run_pids_limit,
+                "labels": {RUN_LABEL: str(payload.run_id)},
+            }
+            if settings.agent_egress_network:
+                container = self.client.containers.create(
+                    settings.agent_runner_image,
+                    **run_kwargs,
+                )
+                if settings.agent_tool_network:
+                    self.client.networks.get(settings.agent_tool_network).connect(container)
+                container.start()
+            else:
+                container = self.client.containers.run(
+                    settings.agent_runner_image,
+                    detach=True,
+                    **run_kwargs,
+                )
         except Exception:
             try:
                 self.client.volumes.get(volume_name).remove(force=True)
@@ -220,8 +238,7 @@ class DockerRunManager:
         worktree_diff = container.exec_run(
             ["git", "-C", "/work/repo", "diff", "HEAD", "--no-ext-diff"]
         )
-        status_result = container.exec_run(
-            ["git", "-C", "/work/repo", "status", "--porcelain"])
+        status_result = container.exec_run(["git", "-C", "/work/repo", "status", "--porcelain"])
         commits_result = container.exec_run(
             [
                 "git",
@@ -284,15 +301,13 @@ class DockerRunManager:
         except NotFound:
             pass
         try:
-            self.client.volumes.get(
-                self._volume_name(run_id)).remove(force=True)
+            self.client.volumes.get(self._volume_name(run_id)).remove(force=True)
         except NotFound:
             pass
 
     def reap_stale(self) -> int:
         settings = self.settings
-        cutoff = datetime.now(
-            UTC) - timedelta(seconds=settings.agent_run_timeout_seconds + 900)
+        cutoff = datetime.now(UTC) - timedelta(seconds=settings.agent_run_timeout_seconds + 900)
         removed = 0
         for container in self.client.containers.list(
             all=True,
@@ -300,13 +315,11 @@ class DockerRunManager:
         ):
             created_raw = container.attrs.get("Created", "")
             try:
-                created = datetime.fromisoformat(
-                    created_raw.replace("Z", "+00:00"))
+                created = datetime.fromisoformat(created_raw.replace("Z", "+00:00"))
             except ValueError:
                 continue
             if created < cutoff:
-                run_id = container.attrs.get("Config", {}).get(
-                    "Labels", {}).get(RUN_LABEL)
+                run_id = container.attrs.get("Config", {}).get("Labels", {}).get(RUN_LABEL)
                 container.remove(force=True)
                 if run_id:
                     try:
@@ -379,8 +392,7 @@ async def get_run(
     try:
         return await asyncio.to_thread(manager.get_run, run_id)
     except KeyError as exc:
-        raise HTTPException(
-            status_code=404, detail="Run container not found") from exc
+        raise HTTPException(status_code=404, detail="Run container not found") from exc
 
 
 @app.post("/runs/{run_id}/artifacts")
@@ -397,8 +409,7 @@ async def collect_run_artifacts(
             base_branch=payload.base_branch,
         )
     except KeyError as exc:
-        raise HTTPException(
-            status_code=404, detail="Run container not found") from exc
+        raise HTTPException(status_code=404, detail="Run container not found") from exc
 
 
 @app.post("/runs/{run_id}/push")
@@ -416,8 +427,7 @@ async def push_run_branch(
             branch=payload.branch,
         )
     except KeyError as exc:
-        raise HTTPException(
-            status_code=404, detail="Run container not found") from exc
+        raise HTTPException(status_code=404, detail="Run container not found") from exc
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 

@@ -62,14 +62,21 @@ Repository files, issues, PR comments, review comments, check output, dataset co
 - branch protections
 - backend-controlled push and PR creation
 
+## Agent network egress
+
+- Agent containers attach only to internal Docker networks (`agent-egress` and `agent-tools`) without a default external route.
+- The tool gateway is reachable only through the internal tool network.
+- Model/provider HTTPS access goes through an allowlisting HTTP CONNECT proxy. Private/non-public resolved addresses are denied unless the host is explicitly listed in `AGENT_EGRESS_ALLOW_PRIVATE_HOSTS`.
+- Add custom model-provider domains to `AGENT_EGRESS_ALLOWED_DOMAINS`; keep the list minimal.
+
 ## Current limitations
 
 - Single-worker recovery semantics; no multi-worker leases or HA.
-- No network egress restrictions for agent containers.
+- The egress proxy is a domain allowlist, not a full TLS-inspection or data-loss-prevention system.
+- Rate limiting is process-local and should move to a shared store before multi-worker deployment.
 - No central model-provider gateway; provider keys reach the runtime.
-- No rate limiting, retention policy, or automated backup verification.
 - Plan/patch content currently lives in PostgreSQL; RustFS holds the artifact-storage role for larger payloads.
-- PR/check reconciliation and review-feedback continuation still require live-provider verification and browser E2E coverage.
+- PR/check reconciliation and review-feedback continuation are verified against a live private repository; broader connector contract coverage remains.
 - Continuation pushes use the existing agent branch without force and refuse a closed/merged PR.
 - Agent tool loops are unlimited by default. The run timeout, cancellation, and executor cleanup are the outer bounds; set a positive per-agent `max_iterations` when a finite loop limit is required.
 - HF Jobs and W&B execution connectors are not implemented.
@@ -83,9 +90,9 @@ Before exposing beyond a trusted private network:
 2. Replace all default secrets, database credentials, RustFS credentials, and executor secrets.
 3. Restrict network access to the web/API entrypoints; keep PyAgent, gateway, executor, and PostgreSQL private.
 4. Put the executor on a dedicated host or VM where possible; treat Docker socket access as root-equivalent.
-5. Add egress controls for agent containers.
-6. Configure encrypted backups and test restoration.
-7. Add rate limits, retention policies, and centralized log monitoring.
+5. Verify the internal agent networks and egress allowlist; add only required provider domains.
+6. Configure encrypted backups and run `make backup-drill` regularly.
+7. Tune rate limits/retention and add centralized log monitoring.
 8. Review GitHub App permissions and restrict installations to required repositories.
 9. Use OIDC/MFA where appropriate.
 10. Complete threat modeling, tenant-isolation tests, and sandbox/egress tests.
