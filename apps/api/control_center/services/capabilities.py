@@ -39,8 +39,7 @@ async def issue_run_capability(
 ) -> str:
     settings = get_settings()
     raw_token = secrets.token_urlsafe(32)
-    expires_at = datetime.now(
-        UTC) + timedelta(seconds=settings.agent_run_timeout_seconds + 300)
+    expires_at = datetime.now(UTC) + timedelta(seconds=settings.agent_run_timeout_seconds + 300)
     run.capability_token_hash = token_digest(raw_token)
     run.capability_expires_at = expires_at
     run.tool_scope = {
@@ -59,8 +58,7 @@ async def resolve_capability(
     raw_token: str,
 ) -> RunCapability | None:
     run = await session.scalar(
-        select(AgentRun).where(
-            AgentRun.capability_token_hash == token_digest(raw_token))
+        select(AgentRun).where(AgentRun.capability_token_hash == token_digest(raw_token))
     )
     if run is None or run.capability_expires_at is None:
         return None
@@ -90,23 +88,21 @@ def authorize_tool(capability: RunCapability, tool_name: str) -> None:
     if spec is None:
         raise ToolPolicyError(f"Unknown tool: {tool_name}")
     if tool_name not in capability.allowed_tools:
-        raise ToolPolicyError(
-            f"Tool is not granted to this agent: {tool_name}")
+        raise ToolPolicyError(f"Tool is not granted to this agent: {tool_name}")
 
     policy = dict(capability.tool_scope.get("approval_policy", {}))
     decision = policy.get(tool_name, "auto")
     if decision == "deny":
         raise ToolPolicyError(f"Tool is denied by policy: {tool_name}")
     if capability.mode == "plan" and not (
-        spec.access == "read" or tool_name == "project.propose_changeset"
+        spec.access == "read"
+        or tool_name in {"project.propose_changeset", "experiment.propose_spec", "artifact.write"}
     ):
-        raise ToolPolicyError(
-            f"Tool is not available during planning: {tool_name}")
+        raise ToolPolicyError(f"Tool is not available during planning: {tool_name}")
     if decision == "human":
         approved = set(capability.tool_scope.get("approved_tools", []))
         if tool_name not in approved:
-            raise ToolPolicyError(
-                f"Tool requires an approved execution plan: {tool_name}")
+            raise ToolPolicyError(f"Tool requires an approved execution plan: {tool_name}")
 
 
 async def revoke_run_capability(session: AsyncSession, run: AgentRun) -> None:

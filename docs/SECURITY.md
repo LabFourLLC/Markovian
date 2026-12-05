@@ -47,6 +47,9 @@ This document describes the current private-server preview. It is not a claim of
 - API responses never return model API keys or GitHub private keys.
 - GitHub push uses short-lived installation tokens through the executor; the agent does not hold the push credential.
 - The runtime must receive model-provider credentials to call the provider directly.
+- HF Jobs and W&B credentials are encrypted in `IntegrationConnection` records and injected into jobs as provider-side secrets.
+- Private repository clones receive a short-lived GitHub installation token as a job secret. Commands reference `GITHUB_TOKEN` by name and never contain the token value.
+- Experiment spec snapshots, tool invocations, and run events record secret names only, never secret values.
 - Secrets must not be placed in prompts, run events, tool arguments, or logs.
 
 ## External content and prompt injection
@@ -68,6 +71,7 @@ Repository files, issues, PR comments, review comments, check output, dataset co
 - The tool gateway is reachable only through the internal tool network.
 - Model/provider HTTPS access goes through an allowlisting HTTP CONNECT proxy. Private/non-public resolved addresses are denied unless the host is explicitly listed in `AGENT_EGRESS_ALLOW_PRIVATE_HOSTS`.
 - Add custom model-provider domains to `AGENT_EGRESS_ALLOWED_DOMAINS`; keep the list minimal.
+- HF Jobs execute on provider infrastructure outside the local agent sandbox. Scripts, budgets, and repository scope must be reviewed before approval.
 
 ## Current limitations
 
@@ -79,7 +83,7 @@ Repository files, issues, PR comments, review comments, check output, dataset co
 - PR/check reconciliation and review-feedback continuation are verified against a live private repository; broader connector contract coverage remains.
 - Continuation pushes use the existing agent branch without force and refuse a closed/merged PR.
 - Agent tool loops are unlimited by default. The run timeout, cancellation, and executor cleanup are the outer bounds; set a positive per-agent `max_iterations` when a finite loop limit is required.
-- HF Jobs and W&B execution connectors are not implemented.
+- HF Jobs and W&B connectors are verified end to end; continue testing against disposable provider resources.
 - No third-party security audit or penetration test.
 
 ## Production checklist

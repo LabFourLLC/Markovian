@@ -5,9 +5,10 @@ description: Prepares and launches approved Hugging Face Jobs and links W&B expe
 model_profile: null
 max_iterations: -1
 skills: []
-is_active: false
+is_active: true
 allowed_tools:
   - project.get_context
+  - experiment.propose_spec
   - huggingface.inspect_resource
   - huggingface.submit_job
   - huggingface.get_job

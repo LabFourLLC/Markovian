@@ -159,6 +159,27 @@ The response contains a `revise` run in `awaiting_approval` and a `continuation_
 | POST | `/integrations/github/webhook` | Signed webhook ingestion |
 | GET | `/integrations/{id}/repositories` | Discover/sync repositories |
 
+## Experiments and external jobs
+
+| Method | Path | Purpose |
+|---|---|---|
+| POST | `/integrations/huggingface` | Create encrypted HF Jobs connection |
+| POST | `/integrations/wandb` | Create encrypted W&B connection |
+| POST | `/integrations/{id}/test` | Validate provider credentials |
+| GET | `/integrations/{id}/hf-hardware` | List HF Jobs hardware/prices |
+| GET | `/integrations/{id}/wandb/runs` | Query W&B runs |
+| POST | `/experiment-specs` | Create a draft experiment specification |
+| GET | `/experiment-specs/{id}` | Read an experiment specification |
+| POST | `/external-jobs` | Submit an approved spec to HF Jobs |
+| GET | `/external-jobs` | List jobs by project or issue |
+| GET | `/external-jobs/{id}` | Read job state and result |
+| GET | `/external-jobs/{id}/logs` | Read the stored log tail |
+| POST | `/external-jobs/{id}/sync` | Reconcile status, logs, metrics, and W&B summary |
+| POST | `/external-jobs/{id}/retry` | Submit a new attempt with a fresh idempotency key |
+| POST | `/external-jobs/{id}/cancel` | Cancel a provider job |
+
+Experiment specs support `source.type = "github"` for an existing repository script or `"inline"` for agent/user-authored code. Inline scripts can be committed to an agent branch and optional draft PR before submission. Approval is required, and submission is a separate explicit action.
+
 ## Health
 
 | Method | Path | Purpose |

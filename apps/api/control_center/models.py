@@ -466,6 +466,65 @@ class WebhookDelivery(Base):
     received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+class ExternalJob(TimestampMixin, Base):
+    __tablename__ = "external_jobs"
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "idempotency_key", name="uq_external_job_idempotency"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("workspaces.id", ondelete="CASCADE"), index=True
+    )
+    project_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("projects.id", ondelete="CASCADE"), index=True
+    )
+    issue_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("issues.id", ondelete="SET NULL"), index=True
+    )
+    run_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("agent_runs.id", ondelete="SET NULL"), index=True
+    )
+    artifact_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("artifacts.id", ondelete="SET NULL"), index=True
+    )
+    connection_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("integration_connections.id", ondelete="CASCADE"), index=True
+    )
+    wandb_connection_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("integration_connections.id", ondelete="SET NULL"), index=True
+    )
+    provider: Mapped[str] = mapped_column(String(50), default="huggingface")
+    external_id: Mapped[str] = mapped_column(String(300), default="", index=True)
+    namespace: Mapped[str] = mapped_column(String(200), default="")
+    name: Mapped[str] = mapped_column(String(300), default="")
+    status: Mapped[str] = mapped_column(String(50), default="SUBMITTING", index=True)
+    idempotency_key: Mapped[str] = mapped_column(String(128))
+    spec_hash: Mapped[str] = mapped_column(String(64), default="")
+    spec_snapshot: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    hardware_flavor: Mapped[str] = mapped_column(String(100), default="")
+    timeout_seconds: Mapped[int] = mapped_column(Integer, default=3600)
+    estimated_cost_usd: Mapped[float] = mapped_column(Float, default=0.0)
+    actual_cost_usd: Mapped[float] = mapped_column(Float, default=0.0)
+    logs_tail: Mapped[str] = mapped_column(Text, default="")
+    metrics: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    result_summary: Mapped[str] = mapped_column(Text, default="")
+    wandb_entity: Mapped[str] = mapped_column(String(200), default="")
+    wandb_project: Mapped[str] = mapped_column(String(200), default="")
+    wandb_run_id: Mapped[str] = mapped_column(String(200), default="")
+    wandb_run_url: Mapped[str] = mapped_column(String(1000), default="")
+    script_repository: Mapped[str] = mapped_column(String(400), default="")
+    script_branch: Mapped[str] = mapped_column(String(300), default="")
+    script_path: Mapped[str] = mapped_column(String(500), default="")
+    script_commit_sha: Mapped[str] = mapped_column(String(100), default="")
+    script_pr_url: Mapped[str] = mapped_column(String(1000), default="")
+    error: Mapped[str | None] = mapped_column(Text)
+    submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class ExternalPullRequest(TimestampMixin, Base):
     __tablename__ = "external_pull_requests"
     __table_args__ = (

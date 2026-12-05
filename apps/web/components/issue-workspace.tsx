@@ -27,6 +27,7 @@ import {
   getRunEvents,
   updateArtifact,
 } from "@/lib/api";
+import { ExperimentPanel } from "./experiment-panel";
 import { Markdown } from "./markdown";
 import { PullRequestPanel } from "./pull-request-panel";
 import { Sidebar } from "./sidebar";
@@ -369,6 +370,7 @@ export function IssueWorkspace({
                 legacyPullRequest={legacyPullRequest ?? null}
                 onRunSelected={setRunId}
               />
+              <ExperimentPanel projectId={projectId} issueId={issueId} />
               {patch ? (
                 <details className="agent-output">
                   <summary>Execution diff</summary>

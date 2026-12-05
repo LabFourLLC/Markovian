@@ -27,7 +27,7 @@ The repository is no longer an empty scaffold. It contains a working private-ser
 | PR/check synchronization | Done | Webhook processing, polling fallback, issue/board UI, GitHub Actions checks, and review state verified live |
 | Review-feedback continuation | Done | Approval-bound same-branch/same-PR continuation verified against a private GitHub repository |
 | Run Center and Inbox | Done | Browser-tested operations, SSE replay, usage/budget visibility, retry/cancel |
-| Hugging Face Jobs + W&B execution | Next | Model providers work; job/experiment connectors are not implemented |
+| Hugging Face Jobs + W&B execution | Done | Live HF Job submitted from an agent-authored script commit; W&B metrics and result artifact verified |
 | Multi-worker leases/HA | Later | Single worker with startup recovery |
 | Production hardening | In progress | Egress proxy, budgets, rate limits, retention, Playwright, and backup drills implemented; evals and threat review remain |
 
@@ -74,11 +74,11 @@ Implemented and exercised against `jacobrenn/PersonalCloud` and the disposable p
 
 The implementation now includes PR/check synchronization, review-feedback continuation, and richer evidence display. Live provider verification and browser E2E coverage remain.
 
-### Vertical slice B: data science — next
+### Vertical slice B: data science — in progress
 
 **Experiment issue → generated HF Job specification → approval/budget check → HF Job → W&B tracking → result summary attached to the issue/deliverable**
 
-The model-provider layer is ready. The HF Jobs and W&B connectors are not yet implemented.
+The connector, specification, script provenance, approval, reconciliation, and W&B result paths are implemented and verified with a live HF Job and W&B run.
 
 ## 4. Current architecture
 
@@ -92,6 +92,7 @@ FastAPI modular monolith
   ├── Agent runs, events, proposals, approvals, artifacts
   ├── Model-provider profiles and encrypted secrets
   ├── Integration connections and webhook ingestion
+  ├── External experiment jobs and W&B result linkage
   └── Context construction and policy services
         |
         +----------------> PostgreSQL
@@ -111,7 +112,7 @@ Per-run agent environment (internal networks only)
         +----------------> Internal tool gateway
         |                   ├── Project tools
         |                   ├── GitHub tools
-        |                   └── Future HF/W&B tools
+        |                   └── HF/W&B experiment tools
         |
         v
 Allowlisting egress proxy
@@ -171,16 +172,16 @@ Plan artifacts use `draft`, `approved`, and `rejected` states. Editing a plan re
 ### Integrations
 
 - `IntegrationConnection` with non-secret config and encrypted credentials
-- `ExternalResource` for repositories and future provider resources
+- `ExternalResource` for repositories and provider resources
 - `ProjectResourceLink`
 - `WebhookDelivery` with provider delivery ID and signature status
+- `ExternalJob` for HF Jobs/W&B runs, script provenance, budgets, logs, and results
+- `RunUsageEvent` for per-LLM-call token/cost accounting
 
 ### Not yet modeled or implemented
 
 - `Comment`, `Label`, `SavedView`, `AgentThread`
 - `IssueExternalLink` as a dedicated table; PR links currently use artifacts
-- `ExternalJob` for HF Jobs/W&B runs
-- Cost/token accounting tables
 
 ## 6. Agent roles and permissions
 
@@ -189,13 +190,13 @@ Plan artifacts use `draft`, `approved`, and `rejected` states. Editing a plan re
 | Project Planner | Enabled | Reads project context and proposes changesets; cannot apply them |
 | Software Engineer | Enabled | Read-only planning; approved execution can edit/test in isolation; backend handles commit/push/draft PR |
 | Code Reviewer | Disabled | Read-only repository/project/metric review |
-| Experimenter | Disabled | HF inspection/jobs and W&B reads; job submission requires approval |
+| Experimenter | Enabled | Proposes experiment specs/scripts; approved jobs run on HF with W&B tracking |
 
 Permissions are defined in `packages/agent-definitions/*.yaml` and validated against the central tool registry. The runtime synchronizes definitions to PyAgent and updates stale allowlists. Tool-loop iterations are unlimited by default (`max_iterations: -1`); the run timeout and cancellation provide the outer bound.
 
 ### Tool policy examples
 
-- Planning mode permits read tools and `project.propose_changeset` only.
+- Planning mode permits read tools plus proposal-only writes (`project.propose_changeset`, `experiment.propose_spec`, `artifact.write`).
 - Execution requires an approved implementation plan.
 - `github.create_branch` and `github.open_pull_request` require human approval in the agent policy; the backend performs the approved branch/PR operations directly.
 - `github.merge_pull_request` and `github.push_protected_branch` are denied.
@@ -296,13 +297,23 @@ Completed hardening validation:
 - Internal-network egress denial and allowlisted provider access
 - Backup/restore, budget, rate-limit, retention, and tenant-isolation tests
 
-### Phase 4: Hugging Face Jobs + W&B — Next
+### Phase 4: Hugging Face Jobs + W&B — Done
 
-- Add HF and W&B connections and project resource links
-- Define experiment specifications with dataset/model/code/hardware/budget
-- Generate and preview job scripts/configuration
-- Submit approved HF Jobs with W&B tracking
-- Reconcile job state and attach metrics/artifacts to issues and deliverables
+Implemented and verified live:
+
+- HF Jobs and W&B encrypted connections with test endpoints
+- Versioned experiment specifications with GitHub or inline script sources
+- Agent-authored inline scripts committed to an agent branch and draft PR
+- Existing GitHub scripts resolved to an immutable commit SHA
+- Approved job submission with hardware cost estimates and budget checks
+- HF Jobs status/log/metric reconciliation and provider-correct W&B run links
+- W&B metrics captured from summary or run history
+- Experiment result artifacts attached to issues
+
+Remaining enhancements:
+
+- Dataset/model volume mounting and richer result visualization
+- Provider billing reconciliation against estimated budgets
 
 ### Phase 5: private beta hardening — In progress
 
@@ -325,8 +336,10 @@ Remaining:
 
 ## 10. Recommended next steps
 
-1. **Hugging Face Jobs + W&B vertical slice**
-   - Implement the experiment specification, approval, job submission, tracking, and result summary.
+1. **Expand experiment workflows**
+   - Add dataset/model volume mounting and artifact upload.
+   - Improve W&B metric visualization and provider billing reconciliation.
+   - Add repeatable experiment suites and comparisons.
 
 2. **Hardening and evaluation**
    - Broaden connector contract and sandbox-escape coverage.
@@ -337,8 +350,8 @@ Remaining:
 
 Current coverage:
 
-- 35 backend tests plus an optional PostgreSQL integration test covering work graph, auth, model profiles, integrations, tool gateway, planning, execution provenance, PR synchronization/continuation, Run Center operations, executor regressions, recovery, budgets, retention, rate limits, egress policy, tenant isolation, and `SKIP LOCKED` claiming
-- 4 Playwright browser tests covering planning, issue execution, PR feedback continuation, Run Center, and Inbox
+- 39 backend tests plus an optional PostgreSQL integration test covering work graph, auth, model profiles, integrations, experiment connectors, tool gateway, planning, execution provenance, PR synchronization/continuation, Run Center operations, executor regressions, recovery, budgets, retention, rate limits, egress policy, tenant isolation, and `SKIP LOCKED` claiming
+- 5 Playwright browser tests covering planning, issue execution, PR feedback continuation, experiment submission, Run Center, and Inbox
 - Signed-webhook ingress smoke script exercised through a temporary HTTPS tunnel
 - PostgreSQL backup/restore drill with row-count verification
 - Frontend TypeScript checks and production builds
@@ -391,9 +404,10 @@ Track task success, PR acceptance/rework, human interventions, time to reviewabl
 - `docs/adr/0008-approved-execution-and-draft-prs.md`
 - `docs/adr/0009-pr-feedback-continuations.md`
 - `docs/adr/0010-agent-egress-and-usage-budgets.md`
+- `docs/adr/0011-experiment-job-execution.md`
 
 ## 15. Definition of the next milestone
 
 The next milestone is complete when:
 
-> A user can take an experiment issue from an approved experiment specification to an approved Hugging Face Job with W&B tracking, then attach a reproducible result summary to the issue or deliverable—without leaving the control center, within an explicit budget, and with every external action auditable.
+> A user can run a repeatable experiment suite across several approved HF Jobs, compare W&B metrics and costs, and promote the best result into a deliverable—with every script, dataset/model revision, job, and approval auditable.

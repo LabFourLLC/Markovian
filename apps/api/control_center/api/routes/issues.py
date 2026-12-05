@@ -8,6 +8,7 @@ from fastapi import APIRouter, HTTPException, Response, status
 from sqlalchemy import select
 
 from control_center.api.deps import ContextDep, SessionDep
+from control_center.experiments.spec import parse_experiment_spec
 from control_center.models import ActivityEvent, AgentRun, Artifact, Issue, RunEvent
 from control_center.schemas import (
     ArtifactDecision,
@@ -73,8 +74,7 @@ async def list_issue_artifacts(
 ) -> list[Artifact]:
     await get_issue(session, context.workspace_id, issue_id)
     result = await session.scalars(
-        select(Artifact).where(Artifact.issue_id ==
-                               issue_id).order_by(Artifact.created_at.desc())
+        select(Artifact).where(Artifact.issue_id == issue_id).order_by(Artifact.created_at.desc())
     )
     return list(result.all())
 
@@ -94,10 +94,19 @@ async def update_artifact(
     )
     if artifact is None:
         raise HTTPException(status_code=404, detail="Artifact not found")
-    if artifact.kind != "implementation_plan":
-        raise HTTPException(
-            status_code=409, detail="This artifact type is not editable")
+    if artifact.kind not in {"implementation_plan", "experiment_spec"}:
+        raise HTTPException(status_code=409, detail="This artifact type is not editable")
     changes = payload.model_dump(exclude_unset=True)
+    if artifact.kind == "experiment_spec" and "content" in changes:
+        try:
+            spec = parse_experiment_spec(changes["content"])
+        except Exception as exc:
+            raise HTTPException(status_code=422, detail=f"Invalid experiment spec: {exc}") from exc
+        artifact.artifact_metadata = {
+            **artifact.artifact_metadata,
+            "spec_hash": spec.spec_hash(),
+            "source_type": spec.source.type,
+        }
     for key, value in changes.items():
         setattr(artifact, key, value)
     if changes:
@@ -124,14 +133,26 @@ async def decide_artifact(
     )
     if artifact is None:
         raise HTTPException(status_code=404, detail="Artifact not found")
-    if artifact.kind not in {"implementation_plan", "continuation_plan"}:
-        raise HTTPException(
-            status_code=409, detail="This artifact type cannot be approved")
+    if artifact.kind not in {
+        "implementation_plan",
+        "continuation_plan",
+        "experiment_spec",
+    }:
+        raise HTTPException(status_code=409, detail="This artifact type cannot be approved")
     if artifact.approval_status != "draft":
-        raise HTTPException(
-            status_code=409, detail="Artifact has already been decided")
+        raise HTTPException(status_code=409, detail="Artifact has already been decided")
 
     approved = payload.decision == "approve"
+    if approved and artifact.kind == "experiment_spec":
+        try:
+            spec = parse_experiment_spec(artifact.content)
+        except Exception as exc:
+            raise HTTPException(status_code=422, detail=f"Invalid experiment spec: {exc}") from exc
+        artifact.artifact_metadata = {
+            **artifact.artifact_metadata,
+            "spec_hash": spec.spec_hash(),
+            "source_type": spec.source.type,
+        }
     artifact.approval_status = "approved" if approved else "rejected"
     artifact.approved_by = context.user_id
     artifact.approved_at = datetime.now(UTC)
@@ -149,8 +170,7 @@ async def decide_artifact(
             )
         )
         if run is None or run.status != "awaiting_approval":
-            raise HTTPException(
-                status_code=409, detail="Continuation run is not awaiting approval")
+            raise HTTPException(status_code=409, detail="Continuation run is not awaiting approval")
         if approved and run.source_artifact_id is not None:
             plan = await session.get(Artifact, run.source_artifact_id)
             if plan is None or plan.approval_status != "approved":
@@ -158,8 +178,7 @@ async def decide_artifact(
                     status_code=409,
                     detail="The source implementation plan is no longer approved",
                 )
-            current_hash = hashlib.sha256(
-                plan.content.encode("utf-8")).hexdigest()
+            current_hash = hashlib.sha256(plan.content.encode("utf-8")).hexdigest()
             if run.plan_content_hash and current_hash != run.plan_content_hash:
                 raise HTTPException(
                     status_code=409,
@@ -233,8 +252,7 @@ async def update_issue(
     if "state_id" in changes:
         state_id = changes["state_id"]
         if state_id is None:
-            raise HTTPException(
-                status_code=422, detail="Issue state cannot be null")
+            raise HTTPException(status_code=422, detail="Issue state cannot be null")
         await validate_state(session, context.workspace_id, state_id)
     milestone_id = changes.get("milestone_id", issue.milestone_id)
     deliverable_id = changes.get("deliverable_id", issue.deliverable_id)

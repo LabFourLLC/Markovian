@@ -237,6 +237,25 @@ class IntegrationConnectionRead(ORMModel):
     updated_at: datetime
 
 
+class HuggingFaceConnectionCreate(BaseModel):
+    name: str = Field(default="Hugging Face", min_length=1, max_length=200)
+    token: str = Field(min_length=1, max_length=5000)
+    namespace: str = Field(default="", max_length=200)
+
+
+class WandbConnectionCreate(BaseModel):
+    name: str = Field(default="Weights & Biases", min_length=1, max_length=200)
+    api_key: str = Field(min_length=1, max_length=5000)
+    entity: str = Field(default="", max_length=200)
+    base_url: str = Field(default="", max_length=500)
+
+
+class IntegrationConnectionTestRead(BaseModel):
+    ok: bool
+    name: str = ""
+    error: str | None = None
+
+
 class GitHubManifestRead(BaseModel):
     url: str
     manifest: dict[str, Any]
@@ -448,6 +467,59 @@ class InboxItem(BaseModel):
     proposal_id: uuid.UUID | None = None
     pull_request_id: uuid.UUID | None = None
     action_url: str
+
+
+class ExperimentSpecCreate(BaseModel):
+    issue_id: uuid.UUID
+    name: str = Field(min_length=1, max_length=300)
+    spec: dict[str, Any]
+
+
+class ExternalJobSubmit(BaseModel):
+    artifact_id: uuid.UUID
+    hf_connection_id: uuid.UUID | None = None
+    wandb_connection_id: uuid.UUID | None = None
+
+
+class ExternalJobRead(ORMModel):
+    id: uuid.UUID
+    workspace_id: uuid.UUID
+    project_id: uuid.UUID | None
+    issue_id: uuid.UUID | None
+    run_id: uuid.UUID | None
+    artifact_id: uuid.UUID | None
+    connection_id: uuid.UUID
+    wandb_connection_id: uuid.UUID | None
+    provider: str
+    external_id: str
+    namespace: str
+    name: str
+    status: str
+    spec_hash: str
+    spec_snapshot: dict[str, Any]
+    hardware_flavor: str
+    timeout_seconds: int
+    estimated_cost_usd: float
+    actual_cost_usd: float
+    logs_tail: str
+    metrics: dict[str, Any]
+    result_summary: str
+    wandb_entity: str
+    wandb_project: str
+    wandb_run_id: str
+    wandb_run_url: str
+    script_repository: str
+    script_branch: str
+    script_path: str
+    script_commit_sha: str
+    script_pr_url: str
+    error: str | None
+    submitted_at: datetime | None
+    started_at: datetime | None
+    completed_at: datetime | None
+    last_synced_at: datetime | None
+    created_at: datetime
+    updated_at: datetime
 
 
 class ToolInvocationRead(ORMModel):

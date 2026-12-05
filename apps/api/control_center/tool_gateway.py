@@ -14,7 +14,21 @@ from starlette.responses import JSONResponse
 
 from control_center.config import get_settings
 from control_center.db import SessionLocal
+from control_center.experiments.connectors import (
+    hf_jobs_connector_for,
+    wandb_connector_for,
+)
+from control_center.experiments.service import (
+    create_experiment_spec_artifact,
+    get_hf_connection,
+    get_wandb_connection,
+    submit_experiment_job,
+    sync_external_job,
+)
+from control_center.experiments.spec import parse_experiment_spec
 from control_center.models import (
+    Artifact,
+    ExternalJob,
     ExternalResource,
     IntegrationConnection,
     ProjectResourceLink,
@@ -117,8 +131,7 @@ async def project_get_context(project_id: str | None = None) -> dict[str, Any]:
 
 @mcp.tool(
     name="project_propose_changeset",
-    description=(
-        "Create a reviewable project changeset. This never applies changes directly."),
+    description=("Create a reviewable project changeset. This never applies changes directly."),
 )
 async def project_propose_changeset(
     summary: str,
@@ -142,8 +155,7 @@ async def project_propose_changeset(
             run_id=capability.run_id,
             project_id=capability.project_id,
             summary=summary[:4000],
-            operations=[operation.model_dump(mode="json")
-                        for operation in validated],
+            operations=[operation.model_dump(mode="json") for operation in validated],
         )
         session.add(proposal)
         await session.flush()
@@ -303,6 +315,195 @@ async def github_get_checks(ref: str) -> Any:
     return await _invoke("github.get_checks", {"ref": ref}, handler)
 
 
+@mcp.tool(
+    name="experiment_propose_spec",
+    description=(
+        "Create a reviewable experiment specification. Inline source.script content can be "
+        "committed to a GitHub branch after approval; submission always requires approval."
+    ),
+)
+async def experiment_propose_spec(
+    spec: dict[str, Any],
+    name: str = "",
+) -> dict[str, Any]:
+    async def handler(session, capability: RunCapability) -> dict[str, Any]:
+        if capability.issue_id is None:
+            raise ValueError("Experiment specifications must be attached to an issue")
+        parsed = parse_experiment_spec(spec)
+        artifact = await create_experiment_spec_artifact(
+            session,
+            workspace_id=capability.workspace_id,
+            issue_id=capability.issue_id,
+            spec=parsed,
+            run_id=capability.run_id,
+            name=name or f"Experiment: {parsed.name}",
+        )
+        return {
+            "artifact_id": str(artifact.id),
+            "name": artifact.name,
+            "spec_hash": parsed.spec_hash(),
+            "approval_status": artifact.approval_status,
+        }
+
+    return await _invoke(
+        "experiment.propose_spec",
+        {"name": name, "spec": spec},
+        handler,
+    )
+
+
+@mcp.tool(
+    name="artifact_write",
+    description="Write a non-secret artifact such as a job script or analysis note.",
+)
+async def artifact_write(
+    kind: str,
+    name: str,
+    content: str,
+    metadata: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    async def handler(session, capability: RunCapability) -> dict[str, Any]:
+        if kind not in {"job_script", "experiment_result", "analysis", "note"}:
+            raise ValueError("Unsupported artifact kind")
+        artifact = Artifact(
+            workspace_id=capability.workspace_id,
+            run_id=capability.run_id,
+            issue_id=capability.issue_id,
+            kind=kind,
+            name=name[:300],
+            content=content[:200_000],
+            approval_status="approved",
+            artifact_metadata=metadata or {},
+        )
+        session.add(artifact)
+        await session.flush()
+        return {"artifact_id": str(artifact.id), "kind": kind, "name": artifact.name}
+
+    return await _invoke(
+        "artifact.write",
+        {"kind": kind, "name": name, "metadata": metadata or {}},
+        handler,
+    )
+
+
+@mcp.tool(
+    name="huggingface_inspect_resource",
+    description="List available Hugging Face Jobs hardware flavors.",
+)
+async def huggingface_inspect_resource() -> dict[str, Any]:
+    async def handler(session, capability: RunCapability) -> dict[str, Any]:
+        connection = await get_hf_connection(session, capability.workspace_id)
+        hardware = await hf_jobs_connector_for(connection).list_hardware()
+        return {"namespace": connection.config.get("namespace"), "hardware": hardware}
+
+    return await _invoke("huggingface.inspect_resource", {}, handler)
+
+
+@mcp.tool(
+    name="huggingface_get_job",
+    description="Read a Hugging Face Job submitted by this workspace.",
+)
+async def huggingface_get_job(job_id: str) -> dict[str, Any]:
+    async def handler(session, capability: RunCapability) -> dict[str, Any]:
+        job = await session.scalar(
+            select(ExternalJob).where(
+                ExternalJob.id == uuid.UUID(job_id),
+                ExternalJob.workspace_id == capability.workspace_id,
+            )
+        )
+        if job is None:
+            raise ValueError("External job not found")
+        job = await sync_external_job(session, job)
+        return {
+            "id": str(job.id),
+            "external_id": job.external_id,
+            "status": job.status,
+            "url": job.wandb_run_url,
+            "metrics": job.metrics,
+            "error": job.error,
+        }
+
+    return await _invoke("huggingface.get_job", {"job_id": job_id}, handler)
+
+
+@mcp.tool(
+    name="huggingface_submit_job",
+    description="Submit an approved experiment specification to Hugging Face Jobs.",
+)
+async def huggingface_submit_job(artifact_id: str) -> dict[str, Any]:
+    async def handler(session, capability: RunCapability) -> dict[str, Any]:
+        job = await submit_experiment_job(
+            session,
+            workspace_id=capability.workspace_id,
+            artifact_id=uuid.UUID(artifact_id),
+            run_id=capability.run_id,
+        )
+        return {
+            "job_id": str(job.id),
+            "external_id": job.external_id,
+            "status": job.status,
+        }
+
+    return await _invoke(
+        "huggingface.submit_job",
+        {"artifact_id": artifact_id},
+        handler,
+    )
+
+
+@mcp.tool(
+    name="wandb_query_runs",
+    description="Query W&B runs for a project.",
+)
+async def wandb_query_runs(
+    entity: str = "",
+    project: str = "",
+    filters: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    async def handler(session, capability: RunCapability) -> dict[str, Any]:
+        connection = await get_wandb_connection(session, capability.workspace_id)
+        if connection is None:
+            raise ValueError("No W&B connection is configured")
+        runs = await wandb_connector_for(connection).query_runs(
+            entity=entity or str(connection.config.get("entity") or ""),
+            project=project,
+            filters=filters,
+        )
+        return {"runs": runs}
+
+    return await _invoke(
+        "wandb.query_runs",
+        {"entity": entity, "project": project, "filters": filters or {}},
+        handler,
+    )
+
+
+@mcp.tool(
+    name="wandb_get_run_summary",
+    description="Read one W&B run summary.",
+)
+async def wandb_get_run_summary(
+    entity: str,
+    project: str,
+    run_id: str,
+) -> dict[str, Any]:
+    async def handler(session, capability: RunCapability) -> dict[str, Any]:
+        connection = await get_wandb_connection(session, capability.workspace_id)
+        if connection is None:
+            raise ValueError("No W&B connection is configured")
+        return await wandb_connector_for(connection).get_run_summary(
+            entity=entity or str(connection.config.get("entity") or ""),
+            project=project,
+            run_id=run_id,
+        )
+
+    return await _invoke(
+        "wandb.get_run_summary",
+        {"entity": entity, "project": project, "run_id": run_id},
+        handler,
+    )
+
+
 class CapabilityMiddleware:
     def __init__(self, app) -> None:
         self.app = app
@@ -320,8 +521,7 @@ class CapabilityMiddleware:
             async with SessionLocal() as session:
                 capability = await resolve_capability(session, token)
         if capability is None:
-            response = JSONResponse(
-                {"error": "invalid_or_expired_run_capability"}, status_code=401)
+            response = JSONResponse({"error": "invalid_or_expired_run_capability"}, status_code=401)
             await response(scope, receive, send)
             return
 

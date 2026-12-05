@@ -11,10 +11,12 @@ A private, Docker-first project control center for software and data-science wor
 - `apps/api/control_center/` — FastAPI modular monolith
   - `api/routes/` — HTTP endpoints
   - `services/` — domain, auth, connectors, capabilities, context
+  - `experiments/` — experiment specs, HF Jobs/W&B connectors, job reconciliation
   - `agents/` — PyAgent runtime adapter and tool registry
   - `worker.py` — run claiming, event persistence, execution finalization
   - `tool_gateway.py` — run-scoped MCP tools
   - `executor.py` — isolated Docker run manager
+  - `egress_proxy.py` — allowlisted agent egress
 - `apps/web/` — Next.js/React/TypeScript UI
 - `packages/agent-definitions/` — versioned YAML agent roles and tool allowlists
 - `infra/pyagent/` — private PyAgent image
@@ -69,7 +71,7 @@ docker compose up --build
 - **Project Planner** — proposes project changesets; cannot apply them.
 - **Software Engineer** — read-only planning; approved execution edits/tests in isolation. Backend handles commit/push/draft PR.
 - **Code Reviewer** — disabled; read-only review.
-- **Experimenter** — disabled; future HF Jobs/W&B workflow.
+- **Experimenter** — proposes experiment specs/scripts; approved jobs run on HF Jobs with W&B tracking.
 
 ## Useful docs
 

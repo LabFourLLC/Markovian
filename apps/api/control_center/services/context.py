@@ -51,6 +51,54 @@ Return a concise Markdown plan with these sections:
 Ground the plan in repository evidence. If no repository is linked, say so explicitly.
 """.strip()
 
+EXPERIMENTER_PLANNING_CONTRACT = """
+You are designing a reproducible experiment job. Prefer the experiment_propose_spec
+tool when available.
+Return only one JSON object with this shape:
+{
+  "name": "short experiment name",
+  "description": "what will be measured",
+  "spec": {
+    "name": "short experiment name",
+    "description": "what will be measured",
+    "source": {
+      "type": "github or inline",
+      "repository_id": null,
+      "ref": "main",
+      "script_path": "experiments/train.py",
+      "working_directory": "",
+      "command": ["python", "experiments/train.py"],
+      "script": "full Python script when type is inline, otherwise null",
+      "commit": true,
+      "branch": null,
+      "base_branch": "main",
+      "open_pull_request": true
+    },
+    "runtime": {
+      "image": "python:3.12",
+      "flavor": "cpu-basic",
+      "timeout_seconds": 3600,
+      "env": {},
+      "needs_hf_token": false
+    },
+    "tracking": {
+      "enabled": true,
+      "entity": "",
+      "project": "experiments",
+      "run_name": "",
+      "group": "",
+      "tags": []
+    },
+    "budget": {"max_cost_usd": 0}
+  }
+}
+For inline scripts, include complete runnable code in source.script. The control center will
+commit it to an agent branch after approval and run it from the resulting commit. For an existing
+repository script, use type=github, set ref and script_path, and do not include source.script.
+Never include API keys, tokens, or other secrets in the specification or script.
+Use a positive max_cost_usd when the job needs an explicit budget; 0 means unlimited.
+""".strip()
+
 PLANNER_CONTRACT = """
 Return only one JSON object with this shape:
 {
@@ -104,8 +152,7 @@ async def build_project_context(session: AsyncSession, project_id: Any) -> dict[
     ).all()
     milestones = (
         await session.scalars(
-            select(Milestone).where(Milestone.project_id ==
-                                    project.id).order_by(Milestone.position)
+            select(Milestone).where(Milestone.project_id == project.id).order_by(Milestone.position)
         )
     ).all()
     deliverables = (
@@ -117,8 +164,7 @@ async def build_project_context(session: AsyncSession, project_id: Any) -> dict[
     ).all()
     issues = (
         await session.scalars(
-            select(Issue).where(Issue.project_id ==
-                                project.id).order_by(Issue.number)
+            select(Issue).where(Issue.project_id == project.id).order_by(Issue.number)
         )
     ).all()
     resource_rows = await session.execute(
@@ -222,12 +268,13 @@ async def build_run_prompt(
     ]
     if context:
         sections.append(
-            "Current project context (JSON):\n" +
-            json.dumps(context, indent=2, sort_keys=True)
+            "Current project context (JSON):\n" + json.dumps(context, indent=2, sort_keys=True)
         )
     sections.append("User request:\n" + run.prompt.strip())
     if definition.slug == "project-planner":
         sections.append(PLANNER_CONTRACT)
+    elif definition.slug == "experimenter" and run.mode == "plan":
+        sections.append(EXPERIMENTER_PLANNING_CONTRACT)
     elif definition.slug == "software-engineer" and run.mode == "plan":
         sections.append(ENGINEER_PLANNING_CONTRACT)
     elif definition.slug == "software-engineer" and run.mode == "execute":

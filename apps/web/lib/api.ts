@@ -46,6 +46,81 @@ export type ExternalResource = {
   created_at: string;
 };
 
+export type ExperimentSpec = {
+  name: string;
+  description: string;
+  source: {
+    type: "github" | "inline";
+    repository_id?: string | null;
+    ref: string;
+    script_path: string;
+    working_directory: string;
+    command?: string[] | null;
+    script?: string | null;
+    commit: boolean;
+    branch?: string | null;
+    base_branch: string;
+    open_pull_request: boolean;
+  };
+  runtime: {
+    image: string;
+    flavor: string;
+    timeout_seconds: number;
+    env: Record<string, string>;
+    needs_hf_token: boolean;
+  };
+  tracking: {
+    enabled: boolean;
+    entity: string;
+    project: string;
+    run_name: string;
+    group: string;
+    tags: string[];
+  };
+  budget: { max_cost_usd: number };
+};
+
+export type ExternalJob = {
+  id: string;
+  workspace_id: string;
+  project_id: string | null;
+  issue_id: string | null;
+  run_id: string | null;
+  artifact_id: string | null;
+  connection_id: string;
+  wandb_connection_id: string | null;
+  provider: string;
+  external_id: string;
+  namespace: string;
+  name: string;
+  status: string;
+  spec_hash: string;
+  spec_snapshot: ExperimentSpec;
+  hardware_flavor: string;
+  timeout_seconds: number;
+  estimated_cost_usd: number;
+  actual_cost_usd: number;
+  logs_tail: string;
+  metrics: Record<string, unknown>;
+  result_summary: string;
+  wandb_entity: string;
+  wandb_project: string;
+  wandb_run_id: string;
+  wandb_run_url: string;
+  script_repository: string;
+  script_branch: string;
+  script_path: string;
+  script_commit_sha: string;
+  script_pr_url: string;
+  error: string | null;
+  submitted_at: string | null;
+  started_at: string | null;
+  completed_at: string | null;
+  last_synced_at: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
 export type ProjectResourceLink = {
   id: string;
   project_id: string;
@@ -419,6 +494,45 @@ export const changePassword = (currentPassword: string, newPassword: string) =>
   });
 export const getIntegrations = () =>
   api<IntegrationConnection[]>("/api/v1/integrations");
+
+export const createHuggingFaceConnection = (payload: {
+  name: string;
+  token: string;
+  namespace: string;
+}) =>
+  api<IntegrationConnection>("/api/v1/integrations/huggingface", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
+export const createWandbConnection = (payload: {
+  name: string;
+  api_key: string;
+  entity: string;
+  base_url: string;
+}) =>
+  api<IntegrationConnection>("/api/v1/integrations/wandb", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
+export const testIntegration = (connectionId: string) =>
+  api<{ ok: boolean; name: string; error: string | null }>(
+    `/api/v1/integrations/${connectionId}/test`,
+    { method: "POST" },
+  );
+
+export const getHfHardware = (connectionId: string) =>
+  api<Array<Record<string, unknown>>>(`/api/v1/integrations/${connectionId}/hf-hardware`);
+
+export const getWandbRuns = (
+  connectionId: string,
+  entity: string,
+  project: string,
+) =>
+  api<Array<Record<string, unknown>>>(
+    `/api/v1/integrations/${connectionId}/wandb/runs?entity=${encodeURIComponent(entity)}&project=${encodeURIComponent(project)}`,
+  );
 export const getGitHubManifest = (organization?: string) =>
   api<GitHubManifest>(
     `/api/v1/integrations/github/manifest${organization ? `?organization=${encodeURIComponent(organization)}` : ""}`,
@@ -626,6 +740,50 @@ export const createPullRequestContinuation = (
     method: "POST",
     body: JSON.stringify({ feedback_ids: feedbackIds, prompt }),
   });
+
+export const createExperimentSpec = (
+  issueId: string,
+  name: string,
+  spec: ExperimentSpec,
+) =>
+  api<Artifact>("/api/v1/experiment-specs", {
+    method: "POST",
+    body: JSON.stringify({ issue_id: issueId, name, spec }),
+  });
+
+export const getExperimentSpec = (artifactId: string) =>
+  api<Artifact>(`/api/v1/experiment-specs/${artifactId}`);
+
+export const getExternalJobs = (issueId?: string) =>
+  api<ExternalJob[]>(
+    `/api/v1/external-jobs${issueId ? `?issue_id=${encodeURIComponent(issueId)}` : ""}`,
+  );
+
+export const submitExternalJob = (
+  artifactId: string,
+  hfConnectionId?: string,
+  wandbConnectionId?: string,
+) =>
+  api<ExternalJob>("/api/v1/external-jobs", {
+    method: "POST",
+    body: JSON.stringify({
+      artifact_id: artifactId,
+      hf_connection_id: hfConnectionId,
+      wandb_connection_id: wandbConnectionId,
+    }),
+  });
+
+export const syncExternalJob = (jobId: string) =>
+  api<ExternalJob>(`/api/v1/external-jobs/${jobId}/sync`, { method: "POST" });
+
+export const cancelExternalJob = (jobId: string) =>
+  api<ExternalJob>(`/api/v1/external-jobs/${jobId}/cancel`, { method: "POST" });
+
+export const retryExternalJob = (jobId: string) =>
+  api<ExternalJob>(`/api/v1/external-jobs/${jobId}/retry`, { method: "POST" });
+
+export const getExternalJobLogs = (jobId: string) =>
+  api<{ logs: string }>(`/api/v1/external-jobs/${jobId}/logs`);
 
 export const getRunEvents = (runId: string, after = 0) =>
   api<RunEvent[]>(`/api/v1/agent-runs/${runId}/events?after=${after}`);

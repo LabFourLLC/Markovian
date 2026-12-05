@@ -83,7 +83,35 @@ Important `.env` values:
 | `RETENTION_*` | Webhook, run-event, and feedback retention windows |
 | `ISOLATED_AGENT_SLUGS` | Roles that use per-run containers |
 
-Model profiles and GitHub App credentials are stored in PostgreSQL, not `.env`.
+Model profiles, GitHub App credentials, HF Jobs tokens, and W&B API keys are stored encrypted in PostgreSQL, not `.env`.
+
+## Experiment jobs
+
+### Connect providers
+
+1. Open **Settings → Integrations**.
+2. Add a Hugging Face Jobs connection with a token that can run jobs in the target namespace.
+3. Add a W&B connection with an API key and default entity.
+4. Use **Test connection** before creating jobs.
+
+### Submit an experiment
+
+1. Link a GitHub repository to the project.
+2. Create an experiment spec manually or ask the Experimenter to draft one on an issue.
+3. Choose an existing GitHub script or an inline script. Inline scripts can be committed to an agent branch and optional draft PR.
+4. Review the spec, hardware flavor, timeout, and budget, then approve it.
+5. Select **Submit job**. Submission is a separate explicit action.
+
+The job record stores the spec hash, script commit SHA, HF job ID, W&B run ID, and result artifacts. The worker reconciles active jobs every 30 seconds. Use **Sync** for an immediate refresh or **Retry** for a new attempt after a terminal failure.
+
+### Job credentials and network
+
+- HF Jobs run on Hugging Face infrastructure, not inside the local executor sandbox.
+- Private GitHub clones receive a short-lived installation token through the HF job's encrypted secrets.
+- W&B receives `WANDB_API_KEY` as an encrypted job secret and a deterministic run ID derived from the control-center job ID.
+- W&B run URLs and summary metrics are read back from the provider. Some W&B deployments expose metrics through run history rather than `run.summary`; reconciliation supports both.
+- Custom images need `bash`, network access to GitHub, and either `git` or permission to install it. The default `python:3.12` image is supported.
+- HF Jobs may incur provider charges. Set a positive `budget.max_cost_usd` when cost validation is required.
 
 ## Backups
 
@@ -199,7 +227,9 @@ docker volume ls --filter 'name=^cc-agent-workspace-'
 
 ### Hugging Face 402
 
-The provider rejected the request for billing/credit reasons. Check Inference Providers credits and, for Team/Enterprise billing, set the profile's **Billing organization** (`X-HF-Bill-To`).
+For model inference, the provider rejected the request for billing/credit reasons. Check Inference Providers credits and, for Team/Enterprise billing, set the profile's **Billing organization** (`X-HF-Bill-To`).
+
+For HF Jobs, the job namespace must have Jobs credits or an active billing plan. A personal namespace may return `402 Payment Required` even when an organization has billing enabled. Set the HF Jobs connection **namespace** to the billing-enabled organization (for example, `aisquared`) and retry the job. The connection test only validates the token; it does not prove the namespace can pay for Jobs.
 
 ### PyAgent profile sync 422 mentioning `name`
 

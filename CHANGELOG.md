@@ -4,6 +4,12 @@
 
 ### Added
 
+- Hugging Face Jobs and W&B connectors with encrypted credentials
+- Experiment specifications with GitHub or agent-authored inline scripts
+- Backend-controlled script commits to agent branches and optional draft PRs
+- Approved/budgeted HF Job submission with W&B run linkage and result artifacts
+- External job reconciliation, logs, metrics, retry, and cancellation
+- Live HF Jobs + W&B experiment verification with agent-authored script commit
 - Playwright browser coverage for planning, execution, PR feedback, Run Center, and Inbox
 - Internal agent-only Docker networks and an allowlisting egress proxy
 - Per-run token/cost accounting and optional budget guards
@@ -46,6 +52,7 @@
 - Retry/continuation run events no longer collide on sequence 1.
 - Same-branch continuation checks out the fetched `FETCH_HEAD` after resuming a PR branch.
 - Raw provider debug payloads are consumed for usage accounting but are not persisted.
+- W&B metrics now fall back to run history and use the provider-returned run URL.
 - Deleted model profiles clear agent assignments.
 - The Projects navigation item now opens a dedicated project list.
 

@@ -9,7 +9,7 @@ test("project planner produces an approvable changeset", async ({ page }) => {
   const approve = page.getByRole("button", { name: "Approve & apply" });
   await expect(approve).toBeVisible({ timeout: 45_000 });
   await approve.click();
-  await expect(page.getByText("Changes applied to the project.")).toBeVisible();
+  await expect(page.getByText(/Agent proposal applied/)).toBeVisible();
 
   const response = await page.request.get(`/api/v1/projects/${project.id}/board`);
   expect(response.ok()).toBeTruthy();

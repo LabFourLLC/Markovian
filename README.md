@@ -2,7 +2,7 @@
 
 A private, Docker-first **project control center for software and data-science work**. It combines a Linear-style work graph with supervised agent runs, durable approvals, and isolated execution through PyAgent.
 
-> **Status:** private development preview. The software-delivery vertical slice works end to end: project planning, issue implementation planning, approved execution in an isolated container, draft-PR creation, PR/check synchronization, and approval-bound review-feedback continuation on the same branch. The live GitHub loop has been verified against a disposable private repository. Hugging Face Jobs and W&B experiment execution are the next major integration.
+> **Status:** private development preview. Both vertical slices are verified end to end: GitHub issue-to-PR delivery and approved HF Jobs with W&B tracking, including agent-authored scripts committed to a branch and result artifacts attached to the issue.
 
 ## What works today
 
@@ -36,6 +36,8 @@ A private, Docker-first **project control center for software and data-science w
 - Optional signed GitHub webhooks with asynchronous, idempotent processing
 - Manual and periodic PR reconciliation when public webhook ingress is unavailable
 - Hugging Face Inference Providers, OpenAI, Ollama, and custom OpenAI-compatible model profiles
+- Hugging Face Jobs and W&B connections with encrypted credentials
+- Experiment specs with GitHub or agent-authored scripts, approval/budget checks, job reconciliation, and W&B result links
 - Encrypted model API keys and per-agent model assignment
 - Hugging Face organization billing through the `X-HF-Bill-To` header
 - RustFS S3-compatible artifact storage
@@ -178,7 +180,7 @@ For Hugging Face Inference Providers:
 5. If billing is centralized, enter the **Billing organization**; it is sent as `X-HF-Bill-To`.
 6. Save, test, and assign the profile to an agent or make it default.
 
-A `402 Payment Required` response indicates an account/organization billing or credit issue. Check Inference Providers credits or configure the billing organization.
+A `402 Payment Required` response indicates an account/organization billing or credit issue. Check Inference Providers credits or configure the billing organization. For HF Jobs, set the connection namespace to a user/organization with Jobs credits or billing enabled; a token can be valid even when its personal namespace cannot pay for jobs.
 
 Profiles are synchronized into PyAgent at run time. Create and update payloads differ: PyAgent forbids `name` on profile updates, and its `headers` field is a complete replacement mapping.
 
@@ -226,6 +228,17 @@ MCP is the agent-facing tool protocol, not the system of integration. The applic
 
 Webhooks never start agent runs automatically. A continuation requires an explicit human approval bound to the selected feedback. The agent does not merge, push to protected branches, or hold the push credential. The executor uses a short-lived installation token for the push.
 
+### Experiment jobs
+
+1. Connect Hugging Face Jobs and W&B under **Settings → Integrations**.
+2. Open an issue and choose **New experiment**, or ask the Experimenter to draft one.
+3. Choose an existing GitHub script or provide an inline script. Inline scripts can be committed to an agent branch before submission.
+4. Review and approve the experiment specification, including hardware, timeout, and budget.
+5. Submit the approved job. The control center records the script commit SHA, HF job ID, and deterministic W&B run ID.
+6. Monitor status, logs, metrics, and the result artifact from the issue.
+
+Submission requires both an approved spec and an explicit submit action. Provider credentials are injected as job secrets and never placed in specs, commands, run events, or tool arguments.
+
 ## Agent roles
 
 Definitions live in `packages/agent-definitions/*.yaml` and are validated against the tool registry at startup.
@@ -237,7 +250,7 @@ Agent tool loops are **unlimited by default** (`max_iterations: -1`). The contro
 | Project Planner | enabled | Read project context and propose changesets; cannot apply them |
 | Software Engineer | enabled | Read/plan; after approval, edit/test in isolation and prepare a draft PR |
 | Code Reviewer | disabled | Read-only repository/project/metric review |
-| Experimenter | disabled | HF inspection/jobs and W&B reads; job submission requires approval |
+| Experimenter | enabled | Proposes experiment specs and scripts; approved jobs run on HF with W&B tracking |
 
 The runtime synchronizes definitions to PyAgent and updates stale tool allowlists. Model assignment is managed in the UI and survives YAML reseeds.
 
@@ -254,8 +267,8 @@ This is a private-server development preview, not a hardened multi-tenant SaaS.
 - Repository/issue/tool content is untrusted input. Prompt injection must not be able to expand tool permissions.
 - Plan/patch content currently lives in PostgreSQL; RustFS is provisioned for larger artifact payloads and future retention policies.
 - Rate limiting is process-local; multi-worker deployments need a shared limiter.
-- Hugging Face Jobs and W&B execution connectors are not yet implemented.
-- Continue to verify GitHub behavior against a disposable repository for each deployment.
+- HF Jobs run on provider infrastructure, outside the local executor sandbox. Review scripts and budgets before approval.
+- Continue to verify GitHub, HF Jobs, and W&B behavior against disposable resources for each deployment.
 - Existing GitHub Apps must add review event subscriptions in their app settings; installation owners may then need to approve the change.
 
 See [`docs/SECURITY.md`](docs/SECURITY.md) for the threat model and production checklist.

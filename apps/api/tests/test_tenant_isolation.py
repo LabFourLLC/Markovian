@@ -7,6 +7,7 @@ import pytest
 from control_center.models import (
     AgentDefinition,
     AgentRun,
+    ExternalJob,
     ExternalPullRequest,
     ExternalResource,
     IntegrationConnection,
@@ -113,12 +114,25 @@ async def test_workspace_scoped_reads_and_lists_do_not_leak(client, session_fact
             title="Other PR",
         )
         session.add(pull_request)
+        external_job = ExternalJob(
+            workspace_id=workspace.id,
+            project_id=project.id,
+            issue_id=issue.id,
+            connection_id=connection.id,
+            provider="huggingface",
+            name="Other job",
+            status="SUBMITTING",
+            idempotency_key=f"other-{uuid.uuid4()}",
+            spec_snapshot={},
+        )
+        session.add(external_job)
         await session.commit()
         ids = {
             "project": str(project.id),
             "issue": str(issue.id),
             "run": str(run.id),
             "pull_request": str(pull_request.id),
+            "external_job": str(external_job.id),
         }
 
     for path in (
@@ -131,6 +145,8 @@ async def test_workspace_scoped_reads_and_lists_do_not_leak(client, session_fact
         f"/api/v1/agent-runs/{ids['run']}",
         f"/api/v1/pull-requests/{ids['pull_request']}",
         f"/api/v1/pull-requests/{ids['pull_request']}/feedback",
+        f"/api/v1/external-jobs/{ids['external_job']}",
+        f"/api/v1/external-jobs/{ids['external_job']}/logs",
     ):
         response = await client.get(path)
         assert response.status_code == 404, (path, response.text)
@@ -140,6 +156,11 @@ async def test_workspace_scoped_reads_and_lists_do_not_leak(client, session_fact
         json={"feedback_ids": [], "prompt": "Cross tenant"},
     )
     assert continuation.status_code == 404
+    for action in ("sync", "retry", "cancel"):
+        response = await client.post(
+            f"/api/v1/external-jobs/{ids['external_job']}/{action}"
+        )
+        assert response.status_code == 404
 
     runs = (await client.get("/api/v1/agent-runs")).json()
     assert all(item["id"] != ids["run"] for item in runs)

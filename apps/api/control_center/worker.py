@@ -13,10 +13,17 @@ from sqlalchemy import select
 from control_center.agents.runtime import AgentRuntime, PyAgentRuntime, get_runtime
 from control_center.config import get_settings
 from control_center.db import SessionLocal
+from control_center.experiments.service import (
+    TERMINAL_JOB_STATES,
+    create_experiment_spec_artifact,
+    sync_external_job,
+)
+from control_center.experiments.spec import extract_json_object, parse_experiment_spec
 from control_center.models import (
     AgentDefinition,
     AgentRun,
     Artifact,
+    ExternalJob,
     ExternalPullRequest,
     Issue,
     ModelProfile,
@@ -355,7 +362,49 @@ class RunWorker:
                             response = str(event.get("response", ""))
                             run.response = response
                             run.messages = list(event.get("messages") or [])
-                            if run.mode == "plan" and definition.slug != "project-planner":
+                            if run.mode == "plan" and definition.slug == "experimenter":
+                                existing_spec = await session.scalar(
+                                    select(Artifact).where(
+                                        Artifact.run_id == run.id,
+                                        Artifact.kind == "experiment_spec",
+                                    )
+                                )
+                                if existing_spec is None:
+                                    try:
+                                        payload = extract_json_object(response)
+                                        spec = parse_experiment_spec(payload.get("spec", payload))
+                                        display_name = str(
+                                            payload.get("name") or spec.name
+                                        )
+                                        artifact = await create_experiment_spec_artifact(
+                                            session,
+                                            workspace_id=run.workspace_id,
+                                            issue_id=run.issue_id,
+                                            spec=spec,
+                                            run_id=run.id,
+                                            name=(
+                                                display_name
+                                                if display_name.startswith("Experiment:")
+                                                else f"Experiment: {display_name}"
+                                            ),
+                                        )
+                                        await emit(
+                                            "artifact.created",
+                                            {
+                                                "artifact_id": str(artifact.id),
+                                                "kind": artifact.kind,
+                                                "name": artifact.name,
+                                            },
+                                        )
+                                    except Exception as exc:
+                                        await emit(
+                                            "experiment_spec.invalid",
+                                            {"error": str(exc)[:1000]},
+                                        )
+                            if run.mode == "plan" and definition.slug not in {
+                                "project-planner",
+                                "experimenter",
+                            }:
                                 artifact = Artifact(
                                     workspace_id=run.workspace_id,
                                     run_id=run.id,
@@ -815,6 +864,36 @@ class RunWorker:
                     )
         return reconciled
 
+    async def reconcile_external_jobs(self, *, limit: int = 5) -> int:
+        async with self.session_factory() as session:
+            job_ids = list(
+                (
+                    await session.scalars(
+                        select(ExternalJob.id)
+                        .where(
+                            ExternalJob.external_id != "",
+                            ExternalJob.status.not_in(TERMINAL_JOB_STATES),
+                        )
+                        .order_by(ExternalJob.last_synced_at)
+                        .limit(limit)
+                    )
+                ).all()
+            )
+        reconciled = 0
+        for job_id in job_ids:
+            async with self.session_factory() as session:
+                job = await session.get(ExternalJob, job_id)
+                if job is None:
+                    continue
+                try:
+                    await sync_external_job(session, job)
+                    await session.commit()
+                    reconciled += 1
+                except Exception as exc:
+                    await session.rollback()
+                    logger.warning("External job reconciliation %s failed: %s", job_id, exc)
+        return reconciled
+
     async def apply_retention(self) -> dict[str, int]:
         async with self.session_factory() as session:
             removed = await prune_retention(session)
@@ -863,6 +942,7 @@ class RunWorker:
         loop = asyncio.get_running_loop()
         next_reconcile = 0.0
         next_retention = 0.0
+        next_job_reconcile = 0.0
         while True:
             run_id = await self.claim_next_run()
             if run_id is not None:
@@ -879,6 +959,9 @@ class RunWorker:
             if loop.time() >= next_reconcile:
                 await self.reconcile_pull_requests()
                 next_reconcile = loop.time() + 60
+            if loop.time() >= next_job_reconcile:
+                await self.reconcile_external_jobs()
+                next_job_reconcile = loop.time() + 30
             if loop.time() >= next_retention:
                 await self.apply_retention()
                 next_retention = loop.time() + 24 * 60 * 60

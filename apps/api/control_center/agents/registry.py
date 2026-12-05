@@ -71,6 +71,12 @@ TOOL_REGISTRY: dict[str, ToolSpec] = {
             "github.push_protected_branch", "Push to a protected branch.", "write", gateway=True
         ),
         ToolSpec(
+            "experiment.propose_spec",
+            "Create a reviewable experiment specification and optional job script.",
+            "write",
+            gateway=True,
+        ),
+        ToolSpec(
             "huggingface.inspect_resource",
             "Read Hugging Face resource metadata.",
             "read",

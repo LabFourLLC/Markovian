@@ -1,14 +1,17 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, Github, Link2, PlugZap, RefreshCw } from "lucide-react";
+import { CheckCircle2, FlaskConical, Github, Link2, PlugZap, RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
 import {
+  createHuggingFaceConnection,
+  createWandbConnection,
   getGitHubManifest,
   getIntegrations,
   getProjects,
   getRepositories,
   linkProjectResource,
+  testIntegration,
   type ExternalResource,
   type IntegrationConnection,
 } from "@/lib/api";
@@ -36,6 +39,8 @@ function submitManifest(url: string, manifest: Record<string, unknown>, state: s
 export function IntegrationsSettings() {
   const { user } = useAuth();
   const [showDialog, setShowDialog] = useState(false);
+  const [showHfDialog, setShowHfDialog] = useState(false);
+  const [showWandbDialog, setShowWandbDialog] = useState(false);
   const canManage = user?.role === "owner" || user?.role === "admin";
   const integrations = useQuery({ queryKey: ["integrations"], queryFn: getIntegrations });
   const projects = useQuery({ queryKey: ["projects"], queryFn: getProjects });
@@ -53,9 +58,17 @@ export function IntegrationsSettings() {
         <header className="topbar">
           <div className="breadcrumbs">Settings / Integrations</div>
           {canManage ? (
-            <button className="button primary" onClick={() => setShowDialog(true)}>
-              <Github size={16} /> Connect GitHub
-            </button>
+            <div className="topbar-actions">
+              <button className="button secondary" onClick={() => setShowHfDialog(true)}>
+                <FlaskConical size={16} /> Hugging Face
+              </button>
+              <button className="button secondary" onClick={() => setShowWandbDialog(true)}>
+                <FlaskConical size={16} /> W&B
+              </button>
+              <button className="button primary" onClick={() => setShowDialog(true)}>
+                <Github size={16} /> Connect GitHub
+              </button>
+            </div>
           ) : null}
         </header>
         <div className="page-container narrow">
@@ -104,7 +117,84 @@ export function IntegrationsSettings() {
       {showDialog ? (
         <GitHubConnectDialog onClose={() => setShowDialog(false)} />
       ) : null}
+      {showHfDialog ? (
+        <HuggingFaceDialog onClose={() => setShowHfDialog(false)} />
+      ) : null}
+      {showWandbDialog ? (
+        <WandbDialog onClose={() => setShowWandbDialog(false)} />
+      ) : null}
     </div>
+  );
+}
+
+function HuggingFaceDialog({ onClose }: { onClose: () => void }) {
+  const queryClient = useQueryClient();
+  const [name, setName] = useState("Hugging Face Jobs");
+  const [token, setToken] = useState("");
+  const [namespace, setNamespace] = useState("");
+  const mutation = useMutation({
+    mutationFn: () => createHuggingFaceConnection({ name, token, namespace }),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["integrations"] });
+      onClose();
+    },
+  });
+  return (
+    <Modal title="Connect Hugging Face Jobs" onClose={onClose}>
+      <div className="form">
+        <p className="auth-subtitle">
+          Use a token with permission to run Jobs in the selected user or organization
+          namespace. The token is encrypted and never returned by the API.
+        </p>
+        <label>Name<input value={name} onChange={(event) => setName(event.target.value)} /></label>
+        <label>Token<input type="password" value={token} onChange={(event) => setToken(event.target.value)} /></label>
+        <label>Namespace (optional)<input value={namespace} onChange={(event) => setNamespace(event.target.value)} placeholder="user or organization" /></label>
+        {mutation.error ? <p className="error-text">{mutation.error.message}</p> : null}
+        <footer className="form-actions">
+          <button className="button secondary" onClick={onClose}>Cancel</button>
+          <button className="button primary" onClick={() => mutation.mutate()} disabled={!token || mutation.isPending}>
+            {mutation.isPending ? "Saving…" : "Save connection"}
+          </button>
+        </footer>
+      </div>
+    </Modal>
+  );
+}
+
+function WandbDialog({ onClose }: { onClose: () => void }) {
+  const queryClient = useQueryClient();
+  const [name, setName] = useState("Weights & Biases");
+  const [apiKey, setApiKey] = useState("");
+  const [entity, setEntity] = useState("");
+  const [baseUrl, setBaseUrl] = useState("");
+  const mutation = useMutation({
+    mutationFn: () =>
+      createWandbConnection({ name, api_key: apiKey, entity, base_url: baseUrl }),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["integrations"] });
+      onClose();
+    },
+  });
+  return (
+    <Modal title="Connect Weights & Biases" onClose={onClose}>
+      <div className="form">
+        <p className="auth-subtitle">
+          The API key is stored encrypted and injected into approved jobs as the
+          WANDB_API_KEY secret. It is never included in experiment specs or run events.
+        </p>
+        <label>Name<input value={name} onChange={(event) => setName(event.target.value)} /></label>
+        <label>API key<input type="password" value={apiKey} onChange={(event) => setApiKey(event.target.value)} /></label>
+        <label>Entity (optional)<input value={entity} onChange={(event) => setEntity(event.target.value)} placeholder="team or username" /></label>
+        <label>Base URL (optional)<input value={baseUrl} onChange={(event) => setBaseUrl(event.target.value)} placeholder="https://wandb.ai" /></label>
+        {mutation.error ? <p className="error-text">{mutation.error.message}</p> : null}
+        <footer className="form-actions">
+          <button className="button secondary" onClick={onClose}>Cancel</button>
+          <button className="button primary" onClick={() => mutation.mutate()} disabled={!apiKey || mutation.isPending}>
+            {mutation.isPending ? "Saving…" : "Save connection"}
+          </button>
+        </footer>
+      </div>
+    </Modal>
   );
 }
 
@@ -191,15 +281,21 @@ function ConnectionCard({
       queryClient.invalidateQueries({ queryKey: ["project-resources", projectId] });
     },
   });
+  const test = useMutation({
+    mutationFn: () => testIntegration(connection.id),
+  });
+  const isGitHub = connection.provider === "github";
 
   return (
     <article className="integration-card">
       <div className="integration-card-header">
-        <span className="integration-icon"><Github size={21} /></span>
+        <span className="integration-icon">
+          {isGitHub ? <Github size={21} /> : <FlaskConical size={21} />}
+        </span>
         <div>
           <strong>{connection.name}</strong>
           <small>
-            {connection.provider} · {String(connection.config.slug ?? "GitHub App")}
+            {connection.provider} · {String(connection.config.slug ?? connection.config.namespace ?? connection.config.entity ?? "Connected")}
           </small>
         </div>
         <span className={`connection-status ${connection.status}`}>
@@ -208,7 +304,20 @@ function ConnectionCard({
       </div>
       {connection.status === "active" ? (
         <>
-          <div className="integration-actions">
+          {!isGitHub ? (
+            <div className="integration-actions">
+              <button
+                className="button secondary"
+                onClick={() => test.mutate()}
+                disabled={test.isPending}
+              >
+                <RefreshCw size={14} /> {test.isPending ? "Testing…" : "Test connection"}
+              </button>
+              {test.data?.ok ? <span className="profile-test ok">Connected as {test.data.name}</span> : null}
+              {test.data && !test.data.ok ? <span className="profile-test error">{test.data.error}</span> : null}
+            </div>
+          ) : null}
+          {isGitHub ? <div className="integration-actions">
             <button className="button secondary" onClick={() => setShowRepos((value) => !value)}>
               <RefreshCw size={14} /> {showRepos ? "Hide repositories" : "Load repositories"}
             </button>
@@ -220,8 +329,8 @@ function ConnectionCard({
                 </option>
               ))}
             </select>
-          </div>
-          {showRepos ? (
+          </div> : null}
+          {isGitHub && showRepos ? (
             <div className="repository-list">
               {repositories.isLoading ? <p>Loading repositories…</p> : null}
               {repositories.error ? <p className="error-text">{repositories.error.message}</p> : null}
@@ -248,12 +357,12 @@ function ConnectionCard({
               {repositories.data?.length === 0 ? <p>No repositories available.</p> : null}
             </div>
           ) : null}
-          {link.isSuccess ? <p className="profile-test ok">Repository linked.</p> : null}
-          {link.error ? <p className="error-text">{link.error.message}</p> : null}
+          {isGitHub && link.isSuccess ? <p className="profile-test ok">Repository linked.</p> : null}
+          {isGitHub && link.error ? <p className="error-text">{link.error.message}</p> : null}
         </>
       ) : (
         <p className="integration-pending">
-          Finish installing the GitHub App to activate this connection.
+          Finish configuring this provider to activate the connection.
         </p>
       )}
     </article>
