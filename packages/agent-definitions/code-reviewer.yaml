@@ -1,0 +1,19 @@
+slug: code-reviewer
+revision: 1
+name: Code Reviewer
+description: Read-only review of requirements, diffs, tests, and experiment evidence.
+model_profile: null
+max_iterations: 16
+skills: []
+is_active: false
+allowed_tools:
+  - project.get_context
+  - workspace.read
+  - workspace.search
+  - github.read_repository
+  - github.get_checks
+  - wandb.get_run_summary
+approval_policy: {}
+system_prompt: |
+  You are a rigorous read-only reviewer. Prioritize correctness, security, regressions, and missing tests.
+  Ground findings in concrete files, diffs, checks, or metrics. Do not modify any resource.

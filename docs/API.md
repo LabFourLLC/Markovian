@@ -1,0 +1,128 @@
+# API Guide
+
+## Basics
+
+- Base URL: `http://127.0.0.1:18000/api/v1`
+- Interactive schema: `http://127.0.0.1:18000/docs`
+- OpenAPI document: `http://127.0.0.1:18000/openapi.json`
+- Browser requests use the same-origin Next.js `/api/*` rewrite.
+- Authenticated requests use the HTTP-only session cookie.
+
+Errors use normal HTTP status codes with a JSON `detail` field where applicable.
+
+## Authentication
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/auth/config` | Auth mode, enabled methods, setup state |
+| POST | `/auth/setup` | One-time first-owner setup |
+| POST | `/auth/login` | Local email/password login |
+| POST | `/auth/logout` | Revoke current session |
+| GET | `/auth/me` | Current user |
+| POST | `/auth/change-password` | Change password and revoke other sessions |
+| GET | `/auth/oidc/login` | Start OIDC flow |
+| GET | `/auth/oidc/callback` | OIDC callback |
+
+Example login:
+
+```bash
+curl -c cookies.txt -X POST http://127.0.0.1:18000/api/v1/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"owner@example.com","password":"your-password"}'
+```
+
+## Work graph
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET/POST | `/projects` | List/create projects |
+| GET/PATCH | `/projects/{id}` | Read/update project |
+| GET | `/projects/{id}/board` | Board states and issues |
+| GET/POST | `/projects/{id}/milestones` | Milestones |
+| GET/POST | `/projects/{id}/deliverables` | Deliverables |
+| GET/POST | `/projects/{id}/resources` | Linked repositories/resources |
+| DELETE | `/projects/{id}/resources/{link_id}` | Unlink resource |
+| POST | `/projects/{id}/issues` | Create issue |
+| GET/PATCH/DELETE | `/issues/{id}` | Read/update/delete issue |
+| GET | `/issues/{id}/artifacts` | Issue artifacts |
+| PATCH | `/artifacts/{id}` | Edit implementation plan content |
+| POST | `/artifacts/{id}/decision` | Approve/reject implementation plan |
+
+## Agents and runs
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/agents` | List agent definitions |
+| GET | `/agents/{slug}` | Read latest agent definition |
+| PUT | `/agents/{slug}/model-profile` | Assign model profile |
+| POST | `/agent-runs` | Create a run |
+| GET | `/agent-runs` | List runs, optionally by project |
+| GET | `/agent-runs/{id}` | Read run |
+| POST | `/agent-runs/{id}/cancel` | Cancel run |
+| GET | `/agent-runs/{id}/events` | Persisted event list |
+| GET | `/agent-runs/{id}/events/stream` | SSE event stream |
+| GET | `/agent-runs/{id}/tool-invocations` | Tool audit records |
+| GET | `/proposals` | List proposals, optionally by project/status |
+| GET | `/proposals/{id}` | Read proposal |
+| POST | `/proposals/{id}/decision` | Approve/reject project changeset |
+
+### Create a planning run
+
+```bash
+curl -b cookies.txt -X POST http://127.0.0.1:18000/api/v1/agent-runs \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "agent_slug": "software-engineer",
+    "project_id": "PROJECT_UUID",
+    "issue_id": "ISSUE_UUID",
+    "mode": "plan",
+    "prompt": "Inspect the repository and plan this issue."
+  }'
+```
+
+### Create an approved execution run
+
+```bash
+curl -b cookies.txt -X POST http://127.0.0.1:18000/api/v1/agent-runs \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "agent_slug": "software-engineer",
+    "project_id": "PROJECT_UUID",
+    "issue_id": "ISSUE_UUID",
+    "plan_artifact_id": "APPROVED_PLAN_UUID",
+    "mode": "execute",
+    "prompt": "Execute the approved plan and run tests."
+  }'
+```
+
+Execution requires an approved implementation-plan artifact. The backend creates the branch, commits, pushes, and opens the draft PR.
+
+## Model providers
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/model-providers/presets` | Provider presets |
+| GET/POST | `/model-profiles` | List/create profiles |
+| PATCH/DELETE | `/model-profiles/{id}` | Update/delete profile |
+| POST | `/model-profiles/{id}/test` | Sync and discover models |
+| POST | `/model-profiles/{id}/sync` | Sync profile to PyAgent |
+| POST | `/model-profiles/{id}/default` | Set default |
+| PUT | `/agents/{slug}/model-profile` | Assign profile to agent |
+
+## Integrations
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/integrations` | List connections |
+| GET | `/integrations/github/manifest` | Create GitHub App manifest |
+| GET | `/integrations/github/manifest/callback` | Manifest conversion callback |
+| GET | `/integrations/github/setup` | Installation callback |
+| POST | `/integrations/github/webhook` | Signed webhook ingestion |
+| GET | `/integrations/{id}/repositories` | Discover/sync repositories |
+
+## Health
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/health` | Liveness |
+| GET | `/ready` | Database and artifact-storage readiness |

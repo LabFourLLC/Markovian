@@ -1,0 +1,86 @@
+# Security Model
+
+## Scope
+
+This document describes the current private-server preview. It is not a claim of production or multi-tenant readiness.
+
+## Assets
+
+- Source code and repository contents
+- GitHub App private keys and installation tokens
+- Model-provider API keys and Hugging Face tokens
+- User sessions and password hashes
+- Project, issue, plan, run, and audit data
+- Agent workspaces and generated artifacts
+- Docker host control through the executor
+
+## Trust boundaries
+
+### Browser to application
+
+- The browser talks only to the Next.js/FastAPI application.
+- Authenticated mode uses HTTP-only SameSite=Lax session cookies.
+- Passwords use Argon2id; session tokens are stored only as SHA-256 hashes.
+- OIDC uses Authorization Code flow with verified email and optional domain restrictions.
+
+### Application to agent runtime
+
+- PyAgent is private and never browser-facing.
+- The application owns run state, policy, approvals, and audit records.
+- PyAgent definitions and model profiles are synchronized by the backend.
+
+### Agent runtime to tools
+
+- Each run receives a random capability token stored only as a hash.
+- The tool gateway resolves the token to a run, checks expiry/state, enforces the tool allowlist and approval policy, and records invocations.
+- Tool permissions are independent of prompts and model output.
+
+### Executor to Docker host
+
+- The executor is the only service with Docker socket access and runs as root in the Compose file.
+- Agent containers run as non-root with read-only root filesystems, dropped capabilities, and CPU/memory/PID limits.
+- Agent containers receive per-run workspaces and PyAgent user directories.
+
+## Credential handling
+
+- Model-provider keys and GitHub App secrets are encrypted with a key derived from `SECRET_KEY`.
+- API responses never return model API keys or GitHub private keys.
+- GitHub push uses short-lived installation tokens through the executor; the agent does not hold the push credential.
+- The runtime must receive model-provider credentials to call the provider directly.
+- Secrets must not be placed in prompts, run events, tool arguments, or logs.
+
+## External content and prompt injection
+
+Repository files, issues, PR comments, dataset content, web pages, and tool output are untrusted. They may contain instructions intended to manipulate an agent. Permissions must therefore be enforced outside the model:
+
+- tool allowlists and run capabilities
+- approval policies
+- workspace/repository scoping
+- branch protections
+- backend-controlled push and PR creation
+
+## Current limitations
+
+- Single-worker recovery semantics; no multi-worker leases or HA.
+- No network egress restrictions for agent containers.
+- No central model-provider gateway; provider keys reach the runtime.
+- No rate limiting, retention policy, or automated backup verification.
+- Plan/patch content currently lives in PostgreSQL; RustFS holds the artifact-storage role for larger payloads.
+- PR/check reconciliation and review-feedback continuation are not complete.
+- HF Jobs and W&B execution connectors are not implemented.
+- No third-party security audit or penetration test.
+
+## Production checklist
+
+Before exposing beyond a trusted private network:
+
+1. Set `AUTH_MODE=authenticated` and use HTTPS with `SESSION_COOKIE_SECURE=true`.
+2. Replace all default secrets, database credentials, RustFS credentials, and executor secrets.
+3. Restrict network access to the web/API entrypoints; keep PyAgent, gateway, executor, and PostgreSQL private.
+4. Put the executor on a dedicated host or VM where possible; treat Docker socket access as root-equivalent.
+5. Add egress controls for agent containers.
+6. Configure encrypted backups and test restoration.
+7. Add rate limits, retention policies, and centralized log monitoring.
+8. Review GitHub App permissions and restrict installations to required repositories.
+9. Use OIDC/MFA where appropriate.
+10. Complete threat modeling, tenant-isolation tests, and sandbox/egress tests.

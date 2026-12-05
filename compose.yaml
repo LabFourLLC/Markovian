@@ -1,0 +1,258 @@
+name: ${COMPOSE_PROJECT_NAME:-control-center}
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-control_center}
+      POSTGRES_USER: ${POSTGRES_USER:-control_center}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-control_center_dev_password}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks: [control-center]
+
+  rustfs:
+    image: rustfs/rustfs:latest
+    environment:
+      RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:-rustfsadmin}
+      RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:-rustfsadmin}
+    command: /data
+    volumes:
+      - rustfs-data:/data
+    ports:
+      - "127.0.0.1:${RUSTFS_CONSOLE_PORT:-19001}:9001"
+    networks: [control-center]
+
+  pyagent:
+    build:
+      context: ./infra/pyagent
+    environment:
+      HOME: /data/pyagent
+      PYAGENT_USER_DIR: /data/pyagent
+      PYAGENT_PROVIDER: ${PYAGENT_PROVIDER:-openai}
+      PYAGENT_MODEL: ${PYAGENT_MODEL:-gpt-4.1-mini}
+      PYAGENT_API_MODE: ${PYAGENT_API_MODE:-responses}
+      PYAGENT_API_KEY_ENV: ${PYAGENT_API_KEY_ENV:-OPENAI_API_KEY}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      PYAGENT_LOGGING: "off"
+    volumes:
+      - pyagent-data:/data/pyagent
+      - agent-workspaces:/work
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=2)",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    networks: [control-center]
+
+  api:
+    build:
+      context: ./apps/api
+    environment:
+      APP_ENV: ${APP_ENV:-development}
+      SECRET_KEY: ${SECRET_KEY:-development-only-change-me}
+      AUTH_MODE: ${AUTH_MODE:-authenticated}
+      LOCAL_AUTH_ENABLED: ${LOCAL_AUTH_ENABLED:-true}
+      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-false}
+      FRONTEND_BASE_URL: ${FRONTEND_BASE_URL:-http://localhost:13000}
+      PUBLIC_API_URL: ${PUBLIC_API_URL:-}
+      GITHUB_WEBHOOKS_ENABLED: ${GITHUB_WEBHOOKS_ENABLED:-false}
+      GITHUB_WEBHOOK_URL: ${GITHUB_WEBHOOK_URL:-}
+      BOOTSTRAP_OWNER_EMAIL: ${BOOTSTRAP_OWNER_EMAIL:-}
+      BOOTSTRAP_OWNER_PASSWORD: ${BOOTSTRAP_OWNER_PASSWORD:-}
+      BOOTSTRAP_OWNER_NAME: ${BOOTSTRAP_OWNER_NAME:-Workspace Owner}
+      OIDC_ENABLED: ${OIDC_ENABLED:-false}
+      OIDC_DISPLAY_NAME: ${OIDC_DISPLAY_NAME:-Single sign-on}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
+      OIDC_SERVER_METADATA_URL: ${OIDC_SERVER_METADATA_URL:-}
+      OIDC_REDIRECT_URI: ${OIDC_REDIRECT_URI:-http://localhost:18000/api/v1/auth/oidc/callback}
+      OIDC_SCOPES: ${OIDC_SCOPES:-openid email profile}
+      OIDC_ALLOWED_DOMAINS: ${OIDC_ALLOWED_DOMAINS:-[]}
+      OIDC_AUTO_PROVISION: ${OIDC_AUTO_PROVISION:-false}
+      DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://control_center:control_center_dev_password@postgres:5432/control_center}
+      S3_ENDPOINT_URL: ${S3_ENDPOINT_URL:-http://rustfs:9000}
+      S3_REGION: ${S3_REGION:-us-east-1}
+      S3_BUCKET: ${S3_BUCKET:-control-center-artifacts}
+      S3_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:-rustfsadmin}
+      S3_SECRET_KEY: ${RUSTFS_SECRET_KEY:-rustfsadmin}
+      S3_USE_SSL: ${S3_USE_SSL:-false}
+      AGENT_RUNTIME: ${AGENT_RUNTIME:-pyagent}
+      PYAGENT_BASE_URL: ${PYAGENT_BASE_URL:-http://pyagent:8001}
+      AGENT_DEFINITIONS_DIR: /app/packages/agent-definitions
+    volumes:
+      - ./packages/agent-definitions:/app/packages/agent-definitions:ro
+      - agent-workspaces:/work
+    ports:
+      - "127.0.0.1:${API_PORT:-18000}:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rustfs:
+        condition: service_started
+      pyagent:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=2)",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    networks: [control-center]
+
+  executor:
+    build:
+      context: ./apps/api
+    # The executor is the only service with Docker socket access. It must run
+    # as root on Docker Desktop; agent containers themselves remain non-root.
+    user: "0:0"
+    command:
+      [
+        "/app/.venv/bin/python",
+        "-m",
+        "uvicorn",
+        "control_center.executor:app",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8003",
+      ]
+    environment:
+      APP_ENV: ${APP_ENV:-development}
+      SECRET_KEY: ${SECRET_KEY:-development-only-change-me}
+      EXECUTOR_SHARED_SECRET: ${EXECUTOR_SHARED_SECRET:-development-executor-secret}
+      EXECUTOR_NETWORK: ${COMPOSE_PROJECT_NAME:-control-center}_control-center
+      AGENT_RUNNER_IMAGE: ${AGENT_RUNNER_IMAGE:-control-center-pyagent:latest}
+      TOOL_GATEWAY_URL: ${TOOL_GATEWAY_URL:-http://tool-gateway:8002/mcp}
+      AGENT_RUN_TIMEOUT_SECONDS: ${AGENT_RUN_TIMEOUT_SECONDS:-900}
+      PYAGENT_PROVIDER: ${PYAGENT_PROVIDER:-openai}
+      PYAGENT_MODEL: ${PYAGENT_MODEL:-gpt-4.1-mini}
+      PYAGENT_API_MODE: ${PYAGENT_API_MODE:-responses}
+      PYAGENT_PROVIDER_BASE_URL: ${PYAGENT_PROVIDER_BASE_URL:-}
+      PYAGENT_API_KEY: ${PYAGENT_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8003/health', timeout=2)",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    networks: [control-center]
+
+  tool-gateway:
+    build:
+      context: ./apps/api
+    command:
+      [
+        "/app/.venv/bin/python",
+        "-m",
+        "uvicorn",
+        "control_center.tool_gateway:app",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8002",
+      ]
+    environment:
+      APP_ENV: ${APP_ENV:-development}
+      SECRET_KEY: ${SECRET_KEY:-development-only-change-me}
+      DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://control_center:control_center_dev_password@postgres:5432/control_center}
+      AGENT_DEFINITIONS_DIR: /app/packages/agent-definitions
+    volumes:
+      - ./packages/agent-definitions:/app/packages/agent-definitions:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8002/health', timeout=2)",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    networks: [control-center]
+
+  worker:
+    build:
+      context: ./apps/api
+    command: ["/app/.venv/bin/python", "-m", "control_center.worker"]
+    environment:
+      APP_ENV: ${APP_ENV:-development}
+      SECRET_KEY: ${SECRET_KEY:-development-only-change-me}
+      DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://control_center:control_center_dev_password@postgres:5432/control_center}
+      S3_ENDPOINT_URL: ${S3_ENDPOINT_URL:-http://rustfs:9000}
+      S3_REGION: ${S3_REGION:-us-east-1}
+      S3_BUCKET: ${S3_BUCKET:-control-center-artifacts}
+      S3_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:-rustfsadmin}
+      S3_SECRET_KEY: ${RUSTFS_SECRET_KEY:-rustfsadmin}
+      S3_USE_SSL: ${S3_USE_SSL:-false}
+      AGENT_RUNTIME: ${AGENT_RUNTIME:-pyagent}
+      PYAGENT_BASE_URL: ${PYAGENT_BASE_URL:-http://pyagent:8001}
+      TOOL_GATEWAY_URL: ${TOOL_GATEWAY_URL:-http://tool-gateway:8002/mcp}
+      EXECUTOR_URL: ${EXECUTOR_URL:-http://executor:8003}
+      EXECUTOR_SHARED_SECRET: ${EXECUTOR_SHARED_SECRET:-development-executor-secret}
+      ISOLATED_AGENT_SLUGS: ${ISOLATED_AGENT_SLUGS:-["software-engineer","code-reviewer","experimenter"]}
+      AGENT_DEFINITIONS_DIR: /app/packages/agent-definitions
+    volumes:
+      - ./packages/agent-definitions:/app/packages/agent-definitions:ro
+      - agent-workspaces:/work
+    depends_on:
+      postgres:
+        condition: service_healthy
+      pyagent:
+        condition: service_healthy
+      executor:
+        condition: service_started
+      tool-gateway:
+        condition: service_started
+    networks: [control-center]
+
+  web:
+    build:
+      context: ./apps/web
+    environment:
+      API_INTERNAL_URL: ${API_INTERNAL_URL:-http://api:8000}
+      NEXT_PUBLIC_APP_NAME: ${NEXT_PUBLIC_APP_NAME:-Control Center}
+    ports:
+      - "127.0.0.1:${WEB_PORT:-13000}:3000"
+    depends_on:
+      api:
+        condition: service_healthy
+    networks: [control-center]
+
+volumes:
+  postgres-data:
+  rustfs-data:
+  pyagent-data:
+  agent-workspaces:
+
+networks:
+  control-center:
+    driver: bridge

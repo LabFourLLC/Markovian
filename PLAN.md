@@ -1,0 +1,382 @@
+# Project Control Center: Product and Technical Plan
+
+## Status legend
+
+- **Done** — implemented and exercised in the private Docker environment
+- **In progress** — partially implemented or awaiting hardening
+- **Next** — recommended next implementation target
+- **Later** — intentionally deferred
+
+## 1. Current implementation status
+
+The repository is no longer an empty scaffold. It contains a working private-server control center with two agent interaction patterns: project-level changesets and issue-level implementation plans/execution.
+
+| Area | Status | Notes |
+|---|---|---|
+| Docker Compose topology | Done | `web`, `api`, `worker`, `pyagent`, `tool-gateway`, `executor`, `postgres`, `rustfs` |
+| Local + OIDC authentication | Done | Argon2id, hashed sessions, lockout, admin-managed users, owner/admin/member roles |
+| Work graph | Done | Projects, milestones, deliverables, issues, workflow states, activity, boards |
+| Project Planner | Done | Structured changeset, persistent pending proposal, approve/reject, transactional apply |
+| Model providers | Done | HF Inference Providers, OpenAI, Ollama, custom OpenAI-compatible; encrypted keys; per-agent assignment |
+| GitHub App connection | Done | Manifest flow, installation, repository discovery, project links, signed webhook ingestion |
+| Provider-neutral Git boundary | Done | GitHub first; GitHub Enterprise base URLs; GitLab/Gitea contract reserved |
+| Run-scoped MCP tool gateway | Done | Capability tokens, tool allowlists, approval policy, invocation audit |
+| Isolated Docker executor | Done | Per-run non-root containers, resource limits, workspace/clone, cleanup/reaping |
+| Issue implementation planning | Done | Read-only repository inspection; Markdown plan artifact; editable plans |
+| Approved execution to draft PR | Done | Branch, edits/tests, commit, push, draft PR, patch/summary artifacts |
+| PR/check synchronization | Next | Webhook ingestion exists; PR state/check reconciliation and UI are not complete |
+| Review-feedback continuation | Next | Continue a run from PR comments/check failures |
+| Run Center and Inbox | Next | Runs/events exist; dedicated operational UI is not complete |
+| Hugging Face Jobs + W&B execution | Next | Model providers work; job/experiment connectors are not implemented |
+| Multi-worker leases/HA | Later | Single worker with startup recovery |
+| Production hardening | In progress | Security model documented; egress policy, backups, evals, and Playwright remain |
+
+See `README.md` for operating instructions and `docs/` for API, operations, security, and ADRs.
+
+## 2. Product thesis
+
+Build a **system of action for software and data-science work**, not a project tracker with a chat panel.
+
+The application has three connected layers:
+
+1. **Work graph** — projects, milestones, deliverables, issues, workflow states, activity, and artifacts.
+2. **Agent control plane** — conversations, plans, approvals, runs, tool calls, external jobs, costs, and audit history.
+3. **Connected execution plane** — isolated workspaces and narrowly scoped connectors for GitHub, Hugging Face, W&B, and future services.
+
+The central interaction is:
+
+> Select or create work, give an agent an objective, review its plan, approve consequential actions, and inspect the resulting evidence.
+
+Evidence can be a pull request, passing tests, a dataset analysis, an experiment, a model artifact, a deployment, or a research summary.
+
+### Product principles
+
+- Optimize for a human supervising agents, not unattended autonomy.
+- Keep external systems authoritative for their native data.
+- Treat agent output as proposed work until policy and, where required, a human approves it.
+- Make the two vertical slices excellent before pursuing broad feature parity.
+- Keep permissions independent of prompts and model behavior.
+
+## 3. Scope strategy
+
+### Vertical slice A: software delivery — implemented
+
+**Issue → read-only implementation plan → approval → isolated edit/test → agent branch → draft PR → evidence**
+
+Implemented and exercised against `jacobrenn/PersonalCloud`:
+
+- GitHub App installation and repository linking
+- isolated clone and read-only planning
+- editable Markdown plan artifacts
+- explicit plan approval
+- isolated execution with diff/summary artifacts
+- backend-controlled commit/push and draft PR creation
+
+Remaining work: PR/check synchronization, review-feedback continuation, and richer evidence display.
+
+### Vertical slice B: data science — next
+
+**Experiment issue → generated HF Job specification → approval/budget check → HF Job → W&B tracking → result summary attached to the issue/deliverable**
+
+The model-provider layer is ready. The HF Jobs and W&B connectors are not yet implemented.
+
+## 4. Current architecture
+
+```text
+Next.js web application
+        |
+        | REST + SSE
+        v
+FastAPI modular monolith
+  ├── Work graph, auth, and workspace membership
+  ├── Agent runs, events, proposals, approvals, artifacts
+  ├── Model-provider profiles and encrypted secrets
+  ├── Integration connections and webhook ingestion
+  └── Context construction and policy services
+        |
+        +----------------> PostgreSQL
+        +----------------> RustFS (S3-compatible artifacts)
+        |
+        v
+Background worker
+  ├── Private PyAgent runtime for project planning
+  └── Docker executor for isolated coding runs
+        |
+        v
+Per-run agent environment
+  ├── PyAgent + isolated workspace
+  ├── Git clone and tool execution
+  └── Run-scoped MCP configuration
+        |
+        v
+Internal tool gateway
+  ├── Project tools
+  ├── GitHub tools
+  └── Future HF/W&B tools
+```
+
+### Stack
+
+| Area | Current choice |
+|---|---|
+| Frontend | Next.js, React, TypeScript, TanStack Query, dnd-kit, sanitized Markdown |
+| Backend | Python, FastAPI, Pydantic, SQLAlchemy 2, Alembic |
+| Database | PostgreSQL |
+| Background work | Application-owned run state with a single worker and row locking |
+| Live updates | Persisted run events with SSE support; some UI surfaces currently poll |
+| Artifacts | PostgreSQL for plans/patches/metadata; RustFS provisioned for larger payloads |
+| Agent runtime | PyAgent 0.18.3 behind an internal adapter |
+| Agent tools | Internal run-scoped MCP gateway plus isolated workspace tools |
+| Authentication | Local Argon2id accounts and optional OIDC |
+| Secrets | Fernet encryption derived from `SECRET_KEY`; hashed session tokens |
+| Local/production baseline | Docker Compose; per-run Docker containers |
+
+### Important runtime boundaries
+
+- PyAgent is never exposed to browsers or the public network.
+- The browser talks only to the application API.
+- The executor is the only service with Docker socket access.
+- Agent containers are non-root, use read-only root filesystems, drop capabilities, and have resource limits.
+- The application persists run state independently of PyAgent logs or checkpoints.
+
+## 5. Implemented domain model
+
+### Identity and access
+
+- `User`, `Workspace`, `Membership`, `AuthSession`
+- `ModelProfile` with encrypted API key and optional billing organization
+- `AgentDefinition` with revisioned role, prompt, model profile, and tool allowlist
+
+### Work graph
+
+- `Project`, `Milestone`, `Deliverable`, `Issue`, `WorkflowState`
+- `ActivityEvent`
+- `Artifact` with content, approval status, approver, and metadata
+
+Boards are views over issues, not separate containers.
+
+### Agent control plane
+
+- `AgentRun` with mode, status, context, messages, model/profile, source artifact, and tool scope
+- `RunEvent` with run-local sequence numbers
+- `ToolInvocation` with redacted arguments, status, result, and external references
+- `Proposal` and `Approval` for project-planner changesets
+
+Plan artifacts use `draft`, `approved`, and `rejected` states. Editing a plan resets it to `draft`.
+
+### Integrations
+
+- `IntegrationConnection` with non-secret config and encrypted credentials
+- `ExternalResource` for repositories and future provider resources
+- `ProjectResourceLink`
+- `WebhookDelivery` with provider delivery ID and signature status
+
+### Not yet modeled or implemented
+
+- `Comment`, `Label`, `SavedView`, `AgentThread`
+- `IssueExternalLink` as a dedicated table; PR links currently use artifacts
+- `ExternalJob` for HF Jobs/W&B runs
+- Cost/token accounting tables
+
+## 6. Agent roles and permissions
+
+| Agent | State | Current behavior |
+|---|---|---|
+| Project Planner | Enabled | Reads project context and proposes changesets; cannot apply them |
+| Software Engineer | Enabled | Read-only planning; approved execution can edit/test in isolation; backend handles commit/push/draft PR |
+| Code Reviewer | Disabled | Read-only repository/project/metric review |
+| Experimenter | Disabled | HF inspection/jobs and W&B reads; job submission requires approval |
+
+Permissions are defined in `packages/agent-definitions/*.yaml` and validated against the central tool registry. The runtime synchronizes definitions to PyAgent and updates stale allowlists.
+
+### Tool policy examples
+
+- Planning mode permits read tools and `project.propose_changeset` only.
+- Execution requires an approved implementation plan.
+- `github.create_branch` and `github.open_pull_request` require human approval in the agent policy; the backend performs the approved branch/PR operations directly.
+- `github.merge_pull_request` and `github.push_protected_branch` are denied.
+- HF job submission and deployment are reserved for the Experimenter with human approval/deny policies.
+
+## 7. Safety and approval model
+
+### Project planning
+
+1. The agent returns a structured changeset.
+2. The backend validates operation types, limits, and references.
+3. A pending proposal is persisted.
+4. A human approves or rejects it.
+5. Approval applies the changes transactionally.
+
+### Issue implementation
+
+1. A read-only planning run inspects the repository and saves an implementation plan.
+2. A human approves the exact plan. Editing it resets approval.
+3. Execution creates a new run linked to the approved artifact.
+4. The agent edits/tests in an isolated workspace.
+5. The control center captures the diff, commits, pushes an agent branch, and opens a draft PR.
+6. Merge and protected-branch operations remain denied.
+
+### Cross-cutting rules
+
+- Treat repository files, issues, web pages, and tool output as untrusted prompt-injection input.
+- Never place secrets in prompts, run events, or tool-call logs.
+- External writes require idempotency and audit records.
+- Cancellation marks application state and terminates the runtime/sandbox; external jobs are reconciled separately.
+- The agent does not hold the push credential; the executor uses a short-lived installation token.
+
+## 8. Current API surface
+
+The authoritative schema is available at `/docs` and `/openapi.json`. Major groups:
+
+- `/api/v1/auth/*` — config, setup, login/logout, session, password, OIDC
+- `/api/v1/users/*` — team administration
+- `/api/v1/projects/*`, `/api/v1/issues/*`, `/api/v1/artifacts/*`
+- `/api/v1/agents`, `/api/v1/agent-runs`, `/api/v1/proposals`
+- `/api/v1/model-providers/presets`, `/api/v1/model-profiles/*`
+- `/api/v1/integrations/*`, `/api/v1/projects/{id}/resources`
+
+See `docs/API.md` for conventions and examples.
+
+## 9. Delivery phases
+
+### Phase 0: technical spikes — Done
+
+- PyAgent HTTP/SSE runtime and agent definitions
+- GitHub App manifest/installation and repository discovery
+- Hugging Face Inference Providers profile synchronization
+- Isolated Docker execution and MCP tool gateway
+- RustFS artifact storage
+
+### Phase 1: work-graph foundation — Done
+
+- Projects, milestones, deliverables, issues, workflow states, activity
+- Boards, issue detail pages, issue deletion
+- Local/OIDC authentication and workspace membership
+- PostgreSQL migrations and Docker Compose
+
+### Phase 2: agent control plane — Done
+
+- Durable runs/events, proposals, approvals, artifacts
+- Project Planner changeset flow
+- Model-provider profiles and per-agent assignment
+- Run-scoped tool gateway and Docker executor
+- Editable Markdown plans
+
+### Phase 3: GitHub issue-to-PR — Mostly done
+
+Done:
+
+- GitHub App onboarding and repository linking
+- Read-only implementation planning
+- Approved execution in isolated workspace
+- Branch creation, commit, push, and draft PR
+- Patch/summary/PR artifacts
+
+Remaining:
+
+- PR/check state synchronization and reconciliation
+- Review-comment/check-failure continuation runs
+- Better run/PR evidence UI
+
+### Phase 4: Hugging Face Jobs + W&B — Next
+
+- Add HF and W&B connections and project resource links
+- Define experiment specifications with dataset/model/code/hardware/budget
+- Generate and preview job scripts/configuration
+- Submit approved HF Jobs with W&B tracking
+- Reconcile job state and attach metrics/artifacts to issues and deliverables
+
+### Phase 5: private beta hardening — In progress
+
+Done:
+
+- Authentication, authorization, and encrypted provider credentials
+- Non-root isolated execution and run-scoped tool capabilities
+- Basic audit records and recovery of interrupted runs
+
+Remaining:
+
+- Network egress restrictions and stronger sandbox validation
+- Multi-worker leases/heartbeats
+- Backups/restore, retention, rate limits, and pagination
+- Playwright end-to-end tests and PostgreSQL integration tests
+- Agent evaluations, cost accounting, and threat-model review
+
+## 10. Recommended next steps
+
+1. **PR/check synchronization and review loop**
+   - Reconcile PR state, check runs, and review comments.
+   - Add “address feedback” continuation runs on the same branch.
+   - Surface PR status on the issue and board.
+
+2. **Run Center and Inbox**
+   - Active/historical runs, live events, tool calls, artifacts, cancel/retry.
+   - Pending approvals, failed runs, and completed agent work.
+
+3. **Hugging Face Jobs + W&B vertical slice**
+   - Implement the experiment specification, approval, job submission, tracking, and result summary.
+
+4. **Hardening and evaluation**
+   - Playwright, PostgreSQL integration tests, egress controls, backups, and agent benchmarks.
+
+## 11. Testing and evaluation
+
+Current coverage:
+
+- 17 backend tests covering work graph, auth, model profiles, integrations, tool gateway, planning, execution provenance, and recovery
+- Frontend TypeScript checks and production builds
+- Manual Docker end-to-end verification of planning, approval, execution, and draft-PR creation
+- `npm audit` clean at the time of writing
+
+Still needed:
+
+- PostgreSQL-backed integration tests rather than SQLite-only tests
+- Playwright browser tests
+- Connector contract tests against recorded provider responses
+- Sandbox escape/egress tests
+- Nightly agent evaluations for bug fixes, features, and experiment jobs
+
+Track task success, PR acceptance/rework, human interventions, time to reviewable result, cost per accepted result, and policy violations.
+
+## 12. Principal risks and mitigations
+
+| Risk | Mitigation |
+|---|---|
+| Scope expands into a full Linear/GitHub/W&B clone | Keep the two vertical slices as the gate |
+| PyAgent local-trust behavior becomes a server vulnerability | Private API, runtime adapter, per-run containers, scoped credentials |
+| Agents perform surprising writes | External policy, exact approvals, branch protections, audit logs |
+| Long-running work is lost on deploys/disconnects | Durable run state, persisted events, startup recovery, reconciliation |
+| Integration sync becomes a project of its own | Link/fetch on demand; sync only workflow-required fields |
+| Prompt injection from repositories or external content | Treat content as untrusted; permissions independent of model output |
+| Costs grow without useful outcomes | Budgets, iteration/time limits, model policies, cost-per-success metrics |
+| Multi-agent complexity hides failures | Single-agent roles first; add delegation only with demonstrated need |
+
+## 13. Explicitly deferred
+
+- full Jira/Linear feature parity
+- real-time multiplayer editing
+- broad bidirectional GitHub Issues synchronization
+- built-in chat/docs/wiki suites
+- Gantt charts, time tracking, billing, and mobile apps
+- autonomous merging or production deployment
+- generalized agent swarms
+- full W&B metric replication
+- plugin marketplaces and arbitrary third-party tool execution
+- sophisticated cross-project resource planning
+
+## 14. Architecture decision records
+
+- `docs/adr/0001-private-docker-topology.md`
+- `docs/adr/0002-pyagent-runtime-boundary.md`
+- `docs/adr/0003-agent-permissions-and-proposals.md`
+- `docs/adr/0004-rustfs-artifact-storage.md`
+- `docs/adr/0005-dual-local-oidc-auth.md`
+- `docs/adr/0006-run-scoped-tool-gateway-and-executor.md`
+- `docs/adr/0007-provider-connectors-and-model-profiles.md`
+- `docs/adr/0008-approved-execution-and-draft-prs.md`
+
+## 15. Definition of the next milestone
+
+The next milestone is complete when:
+
+> A user can take an issue from approved plan to draft PR, see live PR/check status in the issue, and ask an agent to address review feedback on the same branch—without leaving the control center and with every external action auditable.

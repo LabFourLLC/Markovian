@@ -1,0 +1,320 @@
+# Project Control Center
+
+A private, Docker-first **project control center for software and data-science work**. It combines a Linear-style work graph with supervised agent runs, durable approvals, and isolated execution through PyAgent.
+
+> **Status:** private development preview. The software-delivery vertical slice works end to end: project planning, issue implementation planning, approved execution in an isolated container, and draft-PR creation. Hugging Face Jobs and W&B experiment execution are the next major integration.
+
+## What works today
+
+### Work graph and boards
+
+- Workspace-scoped projects, milestones, deliverables, issues, workflow states, and activity
+- Dedicated Projects page and drag-and-drop project boards
+- Issue detail pages with state, priority, estimate, artifacts, and agent runs
+- Issue creation, editing, deletion, and project-local issue numbers
+- Project Planner proposals that create milestones/deliverables/issues only after approval
+
+### Agent workflows
+
+- **Project Planner:** turns a project brief into a reviewable changeset
+- **Software Engineer — planning:** inspects a linked repository and produces a read-only implementation plan
+- **Software Engineer — execution:** after plan approval, edits code and runs tests in an isolated container; the control center commits, pushes an agent branch, and opens a draft PR
+- Editable Markdown implementation plans with version selection and sanitized rendering
+- Durable runs, run events, tool invocations, proposals, approvals, and artifacts
+- Run-scoped MCP tool gateway with per-agent authorization and audit records
+- Deterministic fake runtime for offline development and tests
+
+### Integrations
+
+- GitHub App manifest flow, installation, repository discovery, and project links
+- Provider-neutral Git connector boundary for GitHub Enterprise, GitLab, and Gitea
+- Optional signed GitHub webhooks; local repository sync works without public ingress
+- Hugging Face Inference Providers, OpenAI, Ollama, and custom OpenAI-compatible model profiles
+- Encrypted model API keys and per-agent model assignment
+- Hugging Face organization billing through the `X-HF-Bill-To` header
+- RustFS S3-compatible artifact storage
+
+### Identity and administration
+
+- Local username/password authentication with Argon2id and secure HTTP-only sessions
+- Optional OIDC single sign-on with verified-email enforcement
+- Owner/admin/member roles and admin-managed team accounts
+- One-time owner setup screen or environment bootstrap
+- Account lockout, password reset, and session revocation
+
+## Architecture
+
+```text
+Browser
+  │
+  ▼
+Next.js web
+  │ /api/* rewrite
+  ▼
+FastAPI api ─────────────────────── PostgreSQL
+  │                                  RustFS
+  │
+  └──── agent_runs / events ──────── worker
+                                      │
+                        ┌─────────────┴──────────────┐
+                        ▼                            ▼
+                  private PyAgent              Docker executor
+                  (project planning)                 │
+                                                     ▼
+                                              isolated agent run
+                                              ├── PyAgent + workspace
+                                              └── MCP + run capability
+                                                     │
+                                                     ▼
+                                               tool gateway
+                                                     │
+                                              GitHub / HF / W&B
+```
+
+The browser never connects to PyAgent, the tool gateway, or the executor. The application owns work state, run state, approvals, credentials, and audit records. PyAgent is an execution runtime, not the system of record.
+
+### Containers
+
+| Service | Purpose | Host exposure |
+|---|---|---|
+| `web` | Next.js UI | `127.0.0.1:13000` |
+| `api` | FastAPI, migrations, auth, work graph | `127.0.0.1:18000` |
+| `worker` | Claims runs, streams events, finalizes execution | none |
+| `pyagent` | Private planning runtime | none |
+| `tool-gateway` | Run-scoped MCP tools and invocation audit | none |
+| `executor` | Isolated agent containers; sole Docker-socket holder | none |
+| `postgres` | System of record | none |
+| `rustfs` | S3-compatible artifact storage | console on `127.0.0.1:19001` |
+
+Host ports can be changed with `WEB_PORT`, `API_PORT`, and `RUSTFS_CONSOLE_PORT`.
+
+## Quick start
+
+### Prerequisites
+
+- Docker with Compose
+- A model provider for real agent runs, or use the deterministic fake runtime
+- No local Python or Node installation is required for the containerized path
+
+### Start
+
+```bash
+cp .env.example .env
+# Change SECRET_KEY, database/RustFS credentials, and executor secret.
+docker compose up --build
+```
+
+Open:
+
+- Web: <http://127.0.0.1:13000>
+- API docs: <http://127.0.0.1:18000/docs>
+- RustFS console: <http://127.0.0.1:19001>
+
+On first launch, create the owner account in the browser. Alternatively set `BOOTSTRAP_OWNER_EMAIL` and `BOOTSTRAP_OWNER_PASSWORD` in `.env` before starting the API.
+
+The default RustFS development credentials are `rustfsadmin` / `rustfsadmin`. Change them before using the server beyond a disposable local environment.
+
+### Offline mode
+
+```bash
+AGENT_RUNTIME=fake docker compose up --build
+```
+
+The fake runtime is deterministic and is also used by the automated tests.
+
+## Configuration
+
+### Authentication
+
+`AUTH_MODE=authenticated` is the default.
+
+- Local passwords use Argon2id.
+- Sessions use random 256-bit tokens stored only as SHA-256 hashes.
+- Cookies are HTTP-only and SameSite=Lax; set `SESSION_COOKIE_SECURE=true` behind HTTPS.
+- Five failed attempts temporarily lock an account for 15 minutes.
+- Owners/admins create team accounts from **Settings → Team**; there is no open registration.
+
+For isolated development only, `AUTH_MODE=development` restores a seeded identity and bypasses login. Never use it on a shared or exposed server.
+
+#### OIDC
+
+Configure the provider callback as:
+
+```text
+http://localhost:18000/api/v1/auth/oidc/callback
+```
+
+Then set:
+
+```dotenv
+OIDC_ENABLED=true
+OIDC_DISPLAY_NAME=Company SSO
+OIDC_CLIENT_ID=...
+OIDC_CLIENT_SECRET=...
+OIDC_SERVER_METADATA_URL=https://idp.example.com/.well-known/openid-configuration
+OIDC_REDIRECT_URI=http://localhost:18000/api/v1/auth/oidc/callback
+OIDC_ALLOWED_DOMAINS=["example.com"]
+OIDC_AUTO_PROVISION=false
+```
+
+With auto-provisioning disabled, an owner/admin must create the user first; the first verified OIDC login links by email. With auto-provisioning enabled, `OIDC_ALLOWED_DOMAINS` is required. The first OIDC user can initialize an empty workspace as owner.
+
+### Model providers
+
+Open **Settings → Models** to add a profile. Keys are encrypted with a key derived from `SECRET_KEY` and are never returned by the API.
+
+For Hugging Face Inference Providers:
+
+1. Choose **Hugging Face Inference Providers**.
+2. Use `https://router.huggingface.co/v1`.
+3. Enter a model such as `Qwen/Qwen2.5-Coder-32B-Instruct`.
+4. Paste a Hugging Face token with inference permissions.
+5. If billing is centralized, enter the **Billing organization**; it is sent as `X-HF-Bill-To`.
+6. Save, test, and assign the profile to an agent or make it default.
+
+A `402 Payment Required` response indicates an account/organization billing or credit issue. Check Inference Providers credits or configure the billing organization.
+
+Profiles are synchronized into PyAgent at run time. Create and update payloads differ: PyAgent forbids `name` on profile updates, and its `headers` field is a complete replacement mapping.
+
+### GitHub App
+
+Open **Settings → Integrations → Connect GitHub**.
+
+- The manifest flow creates a private GitHub App and stores its App ID, slug, installation ID, and encrypted credentials.
+- Install the app on the account/organization and grant access to repositories.
+- Load repositories and link one to a project.
+- For local development, leave `PUBLIC_API_URL` blank and `GITHUB_WEBHOOKS_ENABLED=false`. Installation and repository sync work; webhooks are disabled.
+- To receive webhooks, set `PUBLIC_API_URL` to a public tunnel URL and `GITHUB_WEBHOOKS_ENABLED=true` before creating the app.
+
+The connector is provider-neutral. GitHub Enterprise uses configurable API/HTML base URLs; GitLab and Gitea can implement the same connector contract later.
+
+### Why not just use GitHub's MCP server?
+
+MCP is the agent-facing tool protocol, not the system of integration. The application still needs installation lifecycle, credential management, repository links, webhooks, and consistent policy across providers. External MCP servers may be added later as optional tool sources, but first-party connectors remain authoritative.
+
+## Using the agent workflows
+
+### Project planning
+
+1. Create a project.
+2. Choose **Plan with agent**.
+3. Review the proposed changeset.
+4. Approve or reject it. Nothing is written until approval.
+
+### Issue implementation planning
+
+1. Link a repository to the project.
+2. Open an issue and choose **Plan implementation**.
+3. The Software Engineer inspects the repository read-only and saves an implementation plan.
+4. Edit the Markdown plan if needed. Editing an approved plan resets it to draft.
+
+### Approved execution
+
+1. Approve the implementation plan.
+2. Choose **Execute plan**.
+3. The agent edits files and runs tests in an isolated workspace.
+4. The control center commits, pushes an agent branch, and opens a draft PR.
+5. Review the PR, diff, execution summary, and test evidence from the issue.
+
+The agent does not merge, push to protected branches, or hold the push credential. The executor uses a short-lived installation token for the push.
+
+## Agent roles
+
+Definitions live in `packages/agent-definitions/*.yaml` and are validated against the tool registry at startup.
+
+| Agent | State | Capabilities |
+|---|---|---|
+| Project Planner | enabled | Read project context and propose changesets; cannot apply them |
+| Software Engineer | enabled | Read/plan; after approval, edit/test in isolation and prepare a draft PR |
+| Code Reviewer | disabled | Read-only repository/project/metric review |
+| Experimenter | disabled | HF inspection/jobs and W&B reads; job submission requires approval |
+
+The runtime synchronizes definitions to PyAgent and updates stale tool allowlists. Model assignment is managed in the UI and survives YAML reseeds.
+
+## Security boundaries and limitations
+
+This is a private-server development preview, not a hardened multi-tenant SaaS.
+
+- Use `AUTH_MODE=authenticated`, HTTPS, secure cookies, and non-default secrets before inviting users.
+- Only the executor has Docker socket access. Agent containers are non-root, read-only root filesystems with dropped capabilities and resource limits.
+- The executor is privileged infrastructure and must remain private.
+- The worker is single-process and recovers interrupted runs on startup. Multi-worker operation needs leases and heartbeats.
+- Network egress restrictions and a central model-provider gateway are not yet implemented.
+- Model API keys are available to the runtime that calls the provider; GitHub push credentials are short-lived and used only by the executor.
+- Repository/issue/tool content is untrusted input. Prompt injection must not be able to expand tool permissions.
+- Plan/patch content currently lives in PostgreSQL; RustFS is provisioned for larger artifact payloads and future retention policies.
+- Hugging Face Jobs and W&B execution connectors are not yet implemented.
+- PR/check synchronization and review-feedback continuation runs are not yet implemented.
+
+See [`docs/SECURITY.md`](docs/SECURITY.md) for the threat model and production checklist.
+
+## Development
+
+### Backend
+
+```bash
+cd apps/api
+uv sync
+uv run pytest
+uv run ruff check control_center tests alembic
+uv run ruff format --check control_center tests alembic
+```
+
+### Frontend
+
+```bash
+cd apps/web
+npm install
+npm run typecheck
+npm run build
+```
+
+### Useful commands
+
+```bash
+make ps
+make logs
+make test-api
+make down
+```
+
+### Migrations
+
+```bash
+cd apps/api
+DATABASE_URL=postgresql+asyncpg://... uv run alembic upgrade head
+```
+
+The API container runs `alembic upgrade head` on startup.
+
+## Repository layout
+
+```text
+apps/
+  api/                    FastAPI, SQLAlchemy, worker, executor, migrations, tests
+  web/                    Next.js application
+packages/
+  agent-definitions/      Versioned role and tool-permission definitions
+infra/
+  pyagent/                Private PyAgent image
+docs/
+  adr/                    Architecture decision records
+  API.md                  API guide
+  OPERATIONS.md           Operations runbook
+  SECURITY.md             Security model and production checklist
+compose.yaml              Private-server container topology
+PLAN.md                   Product/technical roadmap and current status
+AGENTS.md                 Guidance for coding agents
+CONTRIBUTING.md           Development workflow
+```
+
+## Documentation
+
+- [`PLAN.md`](PLAN.md) — current status, architecture, and roadmap
+- [`docs/API.md`](docs/API.md) — API conventions and endpoint map
+- [`docs/OPERATIONS.md`](docs/OPERATIONS.md) — deployment, backup, upgrade, and troubleshooting
+- [`docs/SECURITY.md`](docs/SECURITY.md) — trust boundaries and production checklist
+- [`docs/adr/`](docs/adr/) — architecture decision records
+- [`CONTRIBUTING.md`](CONTRIBUTING.md) — local development and contribution workflow
+- [`CHANGELOG.md`](CHANGELOG.md) — notable changes
+- [`AGENTS.md`](AGENTS.md) — guidance for coding agents

@@ -1,0 +1,195 @@
+# Operations Runbook
+
+## Scope
+
+This runbook covers the private Docker Compose deployment. It is not a production HA guide.
+
+## Service map
+
+| Service | Purpose | Health check |
+|---|---|---|
+| `web` | Next.js UI | `http://127.0.0.1:13000` |
+| `api` | FastAPI, auth, migrations | `GET /api/v1/health`, `/api/v1/ready` |
+| `worker` | Run claiming, streaming, execution finalization | container logs |
+| `pyagent` | Shared planning runtime | private `/health` |
+| `tool-gateway` | Run-scoped MCP tools | private `/health` |
+| `executor` | Isolated agent containers | private `/health` |
+| `postgres` | System of record | `pg_isready` |
+| `rustfs` | S3-compatible artifacts | console on `127.0.0.1:19001` |
+
+Only `web`, `api`, and the RustFS console are published, on loopback by default.
+
+## Start, stop, and inspect
+
+```bash
+cp .env.example .env
+# Edit secrets and provider settings first.
+docker compose up --build -d
+docker compose ps
+docker compose logs -f api worker
+```
+
+Stop without deleting data:
+
+```bash
+docker compose down
+```
+
+Stop and delete all application data, including executor-created run volumes:
+
+```bash
+containers=$(docker ps -aq --filter 'name=^cc-agent-' || true)
+[ -z "$containers" ] || docker rm -f $containers
+volumes=$(docker volume ls -q --filter 'name=^cc-agent-workspace-' || true)
+[ -z "$volumes" ] || docker volume rm -f $volumes
+docker compose down --volumes --remove-orphans
+```
+
+## First-run checklist
+
+1. Set non-default `SECRET_KEY`, database, RustFS, and executor secrets.
+2. Start the stack and open `http://127.0.0.1:13000`.
+3. Create the owner account, or configure `BOOTSTRAP_OWNER_*` before startup.
+4. Add a model profile under **Settings → Models** and test it.
+5. Connect GitHub under **Settings → Integrations**, install the app, and link a repository to a project.
+6. Create a project and test the Project Planner proposal flow.
+7. Open an issue and test read-only implementation planning before enabling execution.
+
+## Configuration reference
+
+Important `.env` values:
+
+| Variable | Purpose |
+|---|---|
+| `SECRET_KEY` | Session signing and encryption-key derivation |
+| `AUTH_MODE` | `authenticated` or test-only `development` |
+| `SESSION_COOKIE_SECURE` | Set `true` behind HTTPS |
+| `PUBLIC_API_URL` | Public callback/webhook base URL |
+| `GITHUB_WEBHOOKS_ENABLED` | Enable webhooks only with reachable ingress |
+| `OIDC_*` | OIDC provider configuration |
+| `DATABASE_URL` | PostgreSQL connection |
+| `RUSTFS_ACCESS_KEY` / `RUSTFS_SECRET_KEY` | Artifact-store credentials |
+| `AGENT_RUNTIME` | `pyagent` or `fake` |
+| `EXECUTOR_SHARED_SECRET` | Worker-to-executor authentication |
+| `AGENT_RUN_TIMEOUT_SECONDS` | Run timeout |
+| `ISOLATED_AGENT_SLUGS` | Roles that use per-run containers |
+
+Model profiles and GitHub App credentials are stored in PostgreSQL, not `.env`.
+
+## Backups
+
+### PostgreSQL
+
+```bash
+docker compose exec -T postgres pg_dump \
+  -U "${POSTGRES_USER:-control_center}" \
+  -d "${POSTGRES_DB:-control_center}" \
+  > control-center-$(date +%Y%m%d-%H%M%S).sql
+```
+
+Restore into an empty database:
+
+```bash
+cat backup.sql | docker compose exec -T postgres psql \
+  -U "${POSTGRES_USER:-control_center}" \
+  -d "${POSTGRES_DB:-control_center}"
+```
+
+### RustFS and PyAgent data
+
+Back up the named volumes with your normal Docker volume backup process. At minimum, protect:
+
+- `postgres-data`
+- `rustfs-data`
+- `pyagent-data`
+- `agent-workspaces` if retained workspaces matter
+
+Test restores regularly. Database backups do not include RustFS objects or PyAgent profile files.
+
+## Upgrades
+
+1. Back up PostgreSQL and volumes.
+2. Review migration files and release notes.
+3. Rebuild and start:
+
+```bash
+docker compose build
+docker compose up -d
+```
+
+The API runs `alembic upgrade head` on startup. Check logs before declaring the upgrade successful.
+
+Rollback requires restoring the pre-upgrade database backup; do not assume migrations are reversible.
+
+## Common operations
+
+### Switch to offline fake runtime
+
+```bash
+AGENT_RUNTIME=fake docker compose up -d worker
+```
+
+### Recreate only the web/API after code changes
+
+```bash
+docker compose build api web
+docker compose up -d api web
+```
+
+### Inspect a run
+
+Use the UI or API:
+
+```text
+GET /api/v1/agent-runs/{id}
+GET /api/v1/agent-runs/{id}/events
+GET /api/v1/agent-runs/{id}/tool-invocations
+```
+
+### Clean up stale agent containers
+
+The executor reaps stale containers. To inspect or remove them manually:
+
+```bash
+docker ps -a --filter 'name=^cc-agent-'
+docker rm -f <container>
+docker volume ls --filter 'name=^cc-agent-workspace-'
+```
+
+## Troubleshooting
+
+### Hugging Face 402
+
+The provider rejected the request for billing/credit reasons. Check Inference Providers credits and, for Team/Enterprise billing, set the profile's **Billing organization** (`X-HF-Bill-To`).
+
+### PyAgent profile sync 422 mentioning `name`
+
+PyAgent forbids `name` on profile updates. The application sends separate create/update payloads. If you see this on an older build, upgrade the API and worker.
+
+### GitHub App cannot be created locally
+
+Leave `PUBLIC_API_URL` blank and `GITHUB_WEBHOOKS_ENABLED=false`. The manifest uses a disabled placeholder webhook. Repository discovery and manual sync still work. Enable webhooks only when GitHub can reach the API.
+
+### Executor cannot access Docker
+
+The executor is the only service with the Docker socket and runs as root in the Compose file. Verify the socket mount and Docker Desktop file-sharing settings.
+
+### Run stuck in preparing/running
+
+Restart the worker. The single-worker recovery path marks interrupted runs failed. Multi-worker deployments require leases/heartbeats before this behavior is safe.
+
+### Model profile deleted but agent still references it
+
+Current builds clear agent assignments when a profile is deleted. Recreate the profile or assign another one under **Settings → Models**.
+
+## Logs and diagnostics
+
+```bash
+docker compose logs -f api
+docker compose logs -f worker
+docker compose logs -f executor
+docker compose logs -f tool-gateway
+docker compose logs -f pyagent
+```
+
+Run events and tool invocations are also persisted in PostgreSQL and exposed through the API.
