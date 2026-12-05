@@ -31,6 +31,7 @@ class ExecutorClient:
         clone_token: str | None = None,
         clone_branch: str | None = None,
         branch: str | None = None,
+        resume_branch: bool = False,
     ) -> ExecutorRun:
         async with httpx.AsyncClient(base_url=self.base_url, timeout=60) as client:
             response = await client.post(
@@ -43,6 +44,7 @@ class ExecutorClient:
                     "clone_token": clone_token,
                     "clone_branch": clone_branch,
                     "branch": branch,
+                    "resume_branch": resume_branch,
                 },
             )
             response.raise_for_status()

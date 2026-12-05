@@ -117,7 +117,8 @@ async def project_get_context(project_id: str | None = None) -> dict[str, Any]:
 
 @mcp.tool(
     name="project_propose_changeset",
-    description=("Create a reviewable project changeset. This never applies changes directly."),
+    description=(
+        "Create a reviewable project changeset. This never applies changes directly."),
 )
 async def project_propose_changeset(
     summary: str,
@@ -141,7 +142,8 @@ async def project_propose_changeset(
             run_id=capability.run_id,
             project_id=capability.project_id,
             summary=summary[:4000],
-            operations=[operation.model_dump(mode="json") for operation in validated],
+            operations=[operation.model_dump(mode="json")
+                        for operation in validated],
         )
         session.add(proposal)
         await session.flush()
@@ -318,7 +320,8 @@ class CapabilityMiddleware:
             async with SessionLocal() as session:
                 capability = await resolve_capability(session, token)
         if capability is None:
-            response = JSONResponse({"error": "invalid_or_expired_run_capability"}, status_code=401)
+            response = JSONResponse(
+                {"error": "invalid_or_expired_run_capability"}, status_code=401)
             await response(scope, receive, send)
             return
 

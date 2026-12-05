@@ -29,7 +29,8 @@ class Base(DeclarativeBase):
 
 
 class TimestampMixin:
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow
     )
@@ -38,7 +39,8 @@ class TimestampMixin:
 class Workspace(TimestampMixin, Base):
     __tablename__ = "workspaces"
 
-    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, primary_key=True, default=uuid.uuid4)
     name: Mapped[str] = mapped_column(String(200))
     slug: Mapped[str] = mapped_column(String(100), unique=True)
 
@@ -46,22 +48,26 @@ class Workspace(TimestampMixin, Base):
 class User(TimestampMixin, Base):
     __tablename__ = "users"
 
-    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, primary_key=True, default=uuid.uuid4)
     email: Mapped[str] = mapped_column(String(320), unique=True)
     display_name: Mapped[str] = mapped_column(String(200))
     password_hash: Mapped[str | None] = mapped_column(String(500))
     oidc_subject: Mapped[str | None] = mapped_column(String(500), unique=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     failed_login_attempts: Mapped[int] = mapped_column(Integer, default=0)
-    locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    locked_until: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True))
+    last_login_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True))
 
 
 class Membership(TimestampMixin, Base):
     __tablename__ = "memberships"
     __table_args__ = (UniqueConstraint("workspace_id", "user_id"),)
 
-    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, primary_key=True, default=uuid.uuid4)
     workspace_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("workspaces.id", ondelete="CASCADE"), index=True
     )
@@ -74,23 +80,29 @@ class Membership(TimestampMixin, Base):
 class AuthSession(Base):
     __tablename__ = "auth_sessions"
 
-    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, primary_key=True, default=uuid.uuid4)
     user_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("users.id", ondelete="CASCADE"), index=True
     )
-    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
-    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
-    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    token_hash: Mapped[str] = mapped_column(
+        String(64), unique=True, index=True)
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), index=True)
+    last_seen_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow)
     user_agent: Mapped[str] = mapped_column(String(500), default="")
     ip_address: Mapped[str] = mapped_column(String(100), default="")
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow)
 
 
 class Project(TimestampMixin, Base):
     __tablename__ = "projects"
     __table_args__ = (UniqueConstraint("workspace_id", "key"),)
 
-    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, primary_key=True, default=uuid.uuid4)
     workspace_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("workspaces.id", ondelete="CASCADE"), index=True
     )
@@ -103,7 +115,8 @@ class Project(TimestampMixin, Base):
 class Milestone(TimestampMixin, Base):
     __tablename__ = "milestones"
 
-    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, primary_key=True, default=uuid.uuid4)
     project_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("projects.id", ondelete="CASCADE"), index=True
     )
@@ -117,7 +130,8 @@ class Milestone(TimestampMixin, Base):
 class Deliverable(TimestampMixin, Base):
     __tablename__ = "deliverables"
 
-    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, primary_key=True, default=uuid.uuid4)
     project_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("projects.id", ondelete="CASCADE"), index=True
     )
@@ -135,7 +149,8 @@ class WorkflowState(TimestampMixin, Base):
     __tablename__ = "workflow_states"
     __table_args__ = (UniqueConstraint("workspace_id", "name"),)
 
-    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, primary_key=True, default=uuid.uuid4)
     workspace_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("workspaces.id", ondelete="CASCADE"), index=True
     )
@@ -149,7 +164,8 @@ class Issue(TimestampMixin, Base):
     __tablename__ = "issues"
     __table_args__ = (UniqueConstraint("project_id", "number"),)
 
-    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, primary_key=True, default=uuid.uuid4)
     project_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("projects.id", ondelete="CASCADE"), index=True
     )
@@ -159,7 +175,8 @@ class Issue(TimestampMixin, Base):
     deliverable_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("deliverables.id", ondelete="SET NULL"), index=True
     )
-    state_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("workflow_states.id"), index=True)
+    state_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("workflow_states.id"), index=True)
     assignee_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("users.id", ondelete="SET NULL"), index=True
     )
@@ -175,7 +192,8 @@ class ModelProfile(TimestampMixin, Base):
     __tablename__ = "model_profiles"
     __table_args__ = (UniqueConstraint("workspace_id", "name"),)
 
-    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, primary_key=True, default=uuid.uuid4)
     workspace_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("workspaces.id", ondelete="CASCADE"), index=True
     )
@@ -184,7 +202,8 @@ class ModelProfile(TimestampMixin, Base):
     model: Mapped[str] = mapped_column(String(300))
     base_url: Mapped[str | None] = mapped_column(String(500))
     billing_organization: Mapped[str | None] = mapped_column(String(200))
-    api_mode: Mapped[str] = mapped_column(String(30), default="chat_completions")
+    api_mode: Mapped[str] = mapped_column(
+        String(30), default="chat_completions")
     api_key_ciphertext: Mapped[str | None] = mapped_column(Text)
     headers: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     generation: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
@@ -196,7 +215,8 @@ class AgentDefinition(TimestampMixin, Base):
     __tablename__ = "agent_definitions"
     __table_args__ = (UniqueConstraint("workspace_id", "slug", "revision"),)
 
-    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, primary_key=True, default=uuid.uuid4)
     workspace_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("workspaces.id", ondelete="CASCADE"), index=True
     )
@@ -217,7 +237,8 @@ class AgentDefinition(TimestampMixin, Base):
 class AgentRun(TimestampMixin, Base):
     __tablename__ = "agent_runs"
 
-    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, primary_key=True, default=uuid.uuid4)
     workspace_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("workspaces.id", ondelete="CASCADE"), index=True
     )
@@ -230,8 +251,11 @@ class AgentRun(TimestampMixin, Base):
     agent_definition_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("agent_definitions.id"), index=True
     )
+    agent_slug: Mapped[str] = mapped_column(
+        String(100), default="", index=True)
     mode: Mapped[str] = mapped_column(String(30), default="plan")
-    status: Mapped[str] = mapped_column(String(30), default="queued", index=True)
+    status: Mapped[str] = mapped_column(
+        String(30), default="queued", index=True)
     prompt: Mapped[str] = mapped_column(Text)
     context: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     messages: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
@@ -239,32 +263,54 @@ class AgentRun(TimestampMixin, Base):
     error: Mapped[str | None] = mapped_column(Text)
     pyagent_run_id: Mapped[str | None] = mapped_column(String(100))
     usage: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
-    capability_token_hash: Mapped[str | None] = mapped_column(String(64), index=True)
-    capability_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    source_artifact_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, index=True)
+    capability_token_hash: Mapped[str | None] = mapped_column(
+        String(64), index=True)
+    capability_expires_at: Mapped[datetime |
+                                  None] = mapped_column(DateTime(timezone=True))
+    source_artifact_id: Mapped[uuid.UUID |
+                               None] = mapped_column(Uuid, index=True)
+    approval_artifact_id: Mapped[uuid.UUID |
+                                 None] = mapped_column(Uuid, index=True)
+    # Kept as a scalar to avoid a circular foreign key with the PR's origin run.
+    pull_request_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, index=True)
+    parent_run_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("agent_runs.id", ondelete="SET NULL"), index=True
+    )
+    retry_of_run_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("agent_runs.id", ondelete="SET NULL"), index=True
+    )
+    plan_snapshot: Mapped[str] = mapped_column(Text, default="")
+    plan_content_hash: Mapped[str] = mapped_column(String(64), default="")
     tool_scope: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
-    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    cancel_requested_at: Mapped[datetime |
+                                None] = mapped_column(DateTime(timezone=True))
+    started_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True))
+    completed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True))
 
 
 class RunEvent(Base):
     __tablename__ = "run_events"
     __table_args__ = (UniqueConstraint("run_id", "sequence"),)
 
-    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, primary_key=True, default=uuid.uuid4)
     run_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("agent_runs.id", ondelete="CASCADE"), index=True
     )
     sequence: Mapped[int] = mapped_column(Integer)
     type: Mapped[str] = mapped_column(String(80))
     payload: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow)
 
 
 class ToolInvocation(Base):
     __tablename__ = "tool_invocations"
 
-    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, primary_key=True, default=uuid.uuid4)
     workspace_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("workspaces.id", ondelete="CASCADE"), index=True
     )
@@ -277,14 +323,17 @@ class ToolInvocation(Base):
     result: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     error: Mapped[str | None] = mapped_column(Text)
     external_ref: Mapped[str | None] = mapped_column(String(500))
-    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
-    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    started_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow)
+    completed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True))
 
 
 class Proposal(TimestampMixin, Base):
     __tablename__ = "proposals"
 
-    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, primary_key=True, default=uuid.uuid4)
     workspace_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("workspaces.id", ondelete="CASCADE"), index=True
     )
@@ -295,28 +344,34 @@ class Proposal(TimestampMixin, Base):
         Uuid, ForeignKey("projects.id", ondelete="CASCADE"), index=True
     )
     summary: Mapped[str] = mapped_column(Text, default="")
-    operations: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    operations: Mapped[list[dict[str, Any]]
+                       ] = mapped_column(JSON, default=list)
     status: Mapped[str] = mapped_column(String(30), default="pending")
-    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    decided_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True))
 
 
 class Approval(Base):
     __tablename__ = "approvals"
 
-    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, primary_key=True, default=uuid.uuid4)
     proposal_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("proposals.id", ondelete="CASCADE"), index=True
     )
     decision: Mapped[str] = mapped_column(String(30))
-    actor_user_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("users.id"))
+    actor_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("users.id"))
     reason: Mapped[str] = mapped_column(Text, default="")
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow)
 
 
 class Artifact(Base):
     __tablename__ = "artifacts"
 
-    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, primary_key=True, default=uuid.uuid4)
     workspace_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("workspaces.id", ondelete="CASCADE"), index=True
     )
@@ -332,15 +387,19 @@ class Artifact(Base):
     content: Mapped[str] = mapped_column(Text, default="")
     approval_status: Mapped[str] = mapped_column(String(30), default="draft")
     approved_by: Mapped[uuid.UUID | None] = mapped_column(Uuid)
-    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    artifact_metadata: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    approved_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True))
+    artifact_metadata: Mapped[dict[str, Any]
+                              ] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow)
 
 
 class ActivityEvent(Base):
     __tablename__ = "activity_events"
 
-    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, primary_key=True, default=uuid.uuid4)
     workspace_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("workspaces.id", ondelete="CASCADE"), index=True
     )
@@ -354,14 +413,16 @@ class ActivityEvent(Base):
     actor_id: Mapped[str | None] = mapped_column(String(100))
     event_type: Mapped[str] = mapped_column(String(100))
     payload: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow)
 
 
 class IntegrationConnection(TimestampMixin, Base):
     __tablename__ = "integration_connections"
     __table_args__ = (UniqueConstraint("workspace_id", "provider", "name"),)
 
-    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, primary_key=True, default=uuid.uuid4)
     workspace_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("workspaces.id", ondelete="CASCADE"), index=True
     )
@@ -375,9 +436,11 @@ class IntegrationConnection(TimestampMixin, Base):
 
 class ExternalResource(TimestampMixin, Base):
     __tablename__ = "external_resources"
-    __table_args__ = (UniqueConstraint("connection_id", "resource_type", "external_id"),)
+    __table_args__ = (UniqueConstraint(
+        "connection_id", "resource_type", "external_id"),)
 
-    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, primary_key=True, default=uuid.uuid4)
     workspace_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("workspaces.id", ondelete="CASCADE"), index=True
     )
@@ -389,14 +452,16 @@ class ExternalResource(TimestampMixin, Base):
     external_id: Mapped[str] = mapped_column(String(300))
     name: Mapped[str] = mapped_column(String(400))
     url: Mapped[str] = mapped_column(String(1000), default="")
-    resource_metadata: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    resource_metadata: Mapped[dict[str, Any]
+                              ] = mapped_column(JSON, default=dict)
 
 
 class ProjectResourceLink(Base):
     __tablename__ = "project_resource_links"
     __table_args__ = (UniqueConstraint("project_id", "resource_id"),)
 
-    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, primary_key=True, default=uuid.uuid4)
     project_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("projects.id", ondelete="CASCADE"), index=True
     )
@@ -404,14 +469,16 @@ class ProjectResourceLink(Base):
         Uuid, ForeignKey("external_resources.id", ondelete="CASCADE"), index=True
     )
     role: Mapped[str] = mapped_column(String(50), default="primary")
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow)
 
 
 class WebhookDelivery(Base):
     __tablename__ = "webhook_deliveries"
     __table_args__ = (UniqueConstraint("provider", "delivery_id"),)
 
-    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, primary_key=True, default=uuid.uuid4)
     workspace_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("workspaces.id", ondelete="CASCADE"), index=True
     )
@@ -422,6 +489,120 @@ class WebhookDelivery(Base):
     delivery_id: Mapped[str] = mapped_column(String(200))
     event: Mapped[str] = mapped_column(String(100))
     signature_valid: Mapped[bool] = mapped_column(Boolean, default=False)
-    status: Mapped[str] = mapped_column(String(30), default="received")
+    status: Mapped[str] = mapped_column(
+        String(30), default="received", index=True)
     payload: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
-    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    processing_attempts: Mapped[int] = mapped_column(Integer, default=0)
+    processing_error: Mapped[str | None] = mapped_column(Text)
+    processed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True))
+    received_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow)
+
+
+class ExternalPullRequest(TimestampMixin, Base):
+    __tablename__ = "external_pull_requests"
+    __table_args__ = (
+        UniqueConstraint("repository_id", "number",
+                         name="uq_pull_request_repository_number"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, primary_key=True, default=uuid.uuid4)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("workspaces.id", ondelete="CASCADE"), index=True
+    )
+    project_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("projects.id", ondelete="CASCADE"), index=True
+    )
+    issue_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("issues.id", ondelete="SET NULL"), index=True
+    )
+    run_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("agent_runs.id", ondelete="SET NULL"), index=True
+    )
+    connection_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("integration_connections.id", ondelete="CASCADE"), index=True
+    )
+    repository_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("external_resources.id", ondelete="CASCADE"), index=True
+    )
+    provider: Mapped[str] = mapped_column(String(50), default="github")
+    external_id: Mapped[str] = mapped_column(String(300), default="")
+    number: Mapped[int] = mapped_column(Integer, index=True)
+    url: Mapped[str] = mapped_column(String(1000), default="")
+    title: Mapped[str] = mapped_column(String(500), default="")
+    state: Mapped[str] = mapped_column(String(30), default="open", index=True)
+    is_draft: Mapped[bool] = mapped_column(Boolean, default=True)
+    merged: Mapped[bool] = mapped_column(Boolean, default=False)
+    head_branch: Mapped[str] = mapped_column(String(300))
+    base_branch: Mapped[str] = mapped_column(String(300), default="main")
+    head_sha: Mapped[str] = mapped_column(String(100), default="")
+    review_status: Mapped[str] = mapped_column(String(30), default="pending")
+    checks_status: Mapped[str] = mapped_column(String(30), default="unknown")
+    checks_summary: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    provider_created_at: Mapped[datetime |
+                                None] = mapped_column(DateTime(timezone=True))
+    provider_updated_at: Mapped[datetime |
+                                None] = mapped_column(DateTime(timezone=True))
+    last_synced_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True))
+
+
+class ExternalPullRequestCheck(Base):
+    __tablename__ = "external_pull_request_checks"
+    __table_args__ = (
+        UniqueConstraint("pull_request_id", "external_id",
+                         name="uq_pull_request_check_external"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, primary_key=True, default=uuid.uuid4)
+    pull_request_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("external_pull_requests.id", ondelete="CASCADE"), index=True
+    )
+    external_id: Mapped[str] = mapped_column(String(300))
+    name: Mapped[str] = mapped_column(String(300))
+    status: Mapped[str] = mapped_column(String(50), default="queued")
+    conclusion: Mapped[str | None] = mapped_column(String(50))
+    url: Mapped[str] = mapped_column(String(1000), default="")
+    started_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True))
+    completed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
+
+
+class PullRequestFeedback(Base):
+    __tablename__ = "pull_request_feedback"
+    __table_args__ = (
+        UniqueConstraint(
+            "pull_request_id", "kind", "external_id", name="uq_pull_request_feedback_external"
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, primary_key=True, default=uuid.uuid4)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("workspaces.id", ondelete="CASCADE"), index=True
+    )
+    pull_request_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("external_pull_requests.id", ondelete="CASCADE"), index=True
+    )
+    kind: Mapped[str] = mapped_column(String(50))
+    external_id: Mapped[str] = mapped_column(String(300))
+    author: Mapped[str] = mapped_column(String(200), default="")
+    body: Mapped[str] = mapped_column(Text, default="")
+    url: Mapped[str] = mapped_column(String(1000), default="")
+    path: Mapped[str | None] = mapped_column(String(1000))
+    line: Mapped[int | None] = mapped_column(Integer)
+    state: Mapped[str] = mapped_column(String(50), default="open")
+    payload: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    provider_created_at: Mapped[datetime |
+                                None] = mapped_column(DateTime(timezone=True))
+    provider_updated_at: Mapped[datetime |
+                                None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow)

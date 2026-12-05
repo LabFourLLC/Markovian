@@ -59,13 +59,16 @@ class UnsupportedGitProvider:
         self.provider = provider
 
     async def list_repositories(self, connection: IntegrationConnection):
-        raise NotImplementedError(f"{self.provider} connector is not implemented yet")
+        raise NotImplementedError(
+            f"{self.provider} connector is not implemented yet")
 
     async def get_access_token(self, connection: IntegrationConnection) -> str:
-        raise NotImplementedError(f"{self.provider} connector is not implemented yet")
+        raise NotImplementedError(
+            f"{self.provider} connector is not implemented yet")
 
     async def request(self, connection: IntegrationConnection, method: str, path: str, **kwargs):
-        raise NotImplementedError(f"{self.provider} connector is not implemented yet")
+        raise NotImplementedError(
+            f"{self.provider} connector is not implemented yet")
 
 
 CONNECTORS: dict[str, GitProviderConnector] = {

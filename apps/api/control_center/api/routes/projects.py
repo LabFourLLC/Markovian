@@ -7,11 +7,19 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from control_center.api.deps import ContextDep, SessionDep
-from control_center.models import ActivityEvent, Deliverable, Milestone, Project, WorkflowState
+from control_center.models import (
+    ActivityEvent,
+    Deliverable,
+    ExternalPullRequest,
+    Milestone,
+    Project,
+    WorkflowState,
+)
 from control_center.schemas import (
     BoardRead,
     DeliverableCreate,
     DeliverableRead,
+    IssuePullRequestSummary,
     IssueRead,
     MilestoneCreate,
     MilestoneRead,
@@ -41,13 +49,15 @@ async def create_project(
     session: SessionDep,
     context: ContextDep,
 ) -> Project:
-    project = Project(workspace_id=context.workspace_id, **payload.model_dump())
+    project = Project(workspace_id=context.workspace_id,
+                      **payload.model_dump())
     session.add(project)
     try:
         await session.flush()
     except IntegrityError as exc:
         await session.rollback()
-        raise HTTPException(status_code=409, detail="Project key already exists") from exc
+        raise HTTPException(
+            status_code=409, detail="Project key already exists") from exc
     session.add(
         ActivityEvent(
             workspace_id=context.workspace_id,
@@ -180,8 +190,33 @@ async def read_board(
         .order_by(WorkflowState.position)
     )
     issues = await list_project_issues(session, project_id)
+    pull_requests = (
+        await session.scalars(
+            select(ExternalPullRequest)
+            .where(
+                ExternalPullRequest.project_id == project_id,
+                ExternalPullRequest.issue_id.is_not(None),
+            )
+            .order_by(ExternalPullRequest.updated_at.desc())
+        )
+    ).all()
     return BoardRead(
         project=ProjectRead.model_validate(project),
         states=[WorkflowStateRead.model_validate(state) for state in states],
         issues=[IssueRead.model_validate(issue) for issue in issues],
+        pull_requests=[
+            IssuePullRequestSummary(
+                issue_id=pull_request.issue_id,
+                id=pull_request.id,
+                number=pull_request.number,
+                url=pull_request.url,
+                state=pull_request.state,
+                is_draft=pull_request.is_draft,
+                merged=pull_request.merged,
+                checks_status=pull_request.checks_status,
+                review_status=pull_request.review_status,
+            )
+            for pull_request in pull_requests
+            if pull_request.issue_id is not None
+        ],
     )

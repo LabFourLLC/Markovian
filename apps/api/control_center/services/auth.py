@@ -101,7 +101,8 @@ async def create_local_user(
         if workspace is None:
             raise ValueError("Workspace has not been initialized")
         workspace_id = workspace.id
-    session.add(Membership(workspace_id=workspace_id, user_id=user.id, role=role))
+    session.add(Membership(workspace_id=workspace_id,
+                user_id=user.id, role=role))
     await session.flush()
     return user
 
@@ -149,7 +150,8 @@ async def create_auth_session(
     auth_session = AuthSession(
         user_id=user.id,
         token_hash=token_digest(raw_token),
-        expires_at=datetime.now(UTC) + timedelta(hours=settings.session_ttl_hours),
+        expires_at=datetime.now(
+            UTC) + timedelta(hours=settings.session_ttl_hours),
         user_agent=user_agent[:500],
         ip_address=ip_address[:100],
     )
@@ -160,7 +162,8 @@ async def create_auth_session(
 
 async def get_user_for_token(session: AsyncSession, token: str) -> User | None:
     auth_session = await session.scalar(
-        select(AuthSession).where(AuthSession.token_hash == token_digest(token))
+        select(AuthSession).where(
+            AuthSession.token_hash == token_digest(token))
     )
     if auth_session is None:
         return None
@@ -180,7 +183,8 @@ async def get_user_for_token(session: AsyncSession, token: str) -> User | None:
 
 async def revoke_token(session: AsyncSession, token: str) -> None:
     auth_session = await session.scalar(
-        select(AuthSession).where(AuthSession.token_hash == token_digest(token))
+        select(AuthSession).where(
+            AuthSession.token_hash == token_digest(token))
     )
     if auth_session is not None:
         await session.delete(auth_session)
@@ -207,7 +211,8 @@ async def authenticated_user_count(session: AsyncSession) -> int:
     return int(
         await session.scalar(
             select(func.count(User.id)).where(
-                (User.password_hash.is_not(None)) | (User.oidc_subject.is_not(None))
+                (User.password_hash.is_not(None)) | (
+                    User.oidc_subject.is_not(None))
             )
         )
         or 0
@@ -331,7 +336,8 @@ async def resolve_oidc_user(
         raise ValueError("Workspace has not been initialized")
     user = User(
         email=email,
-        display_name=str(claims.get("name") or claims.get("preferred_username") or email),
+        display_name=str(claims.get("name") or claims.get(
+            "preferred_username") or email),
         oidc_subject=subject,
         is_active=True,
         last_login_at=datetime.now(UTC),

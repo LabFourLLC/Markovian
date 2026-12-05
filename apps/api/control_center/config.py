@@ -52,6 +52,7 @@ class Settings(BaseSettings):
     pyagent_provider: str = "openai"
     pyagent_model: str = "gpt-4.1-mini"
     pyagent_api_mode: str = "responses"
+    pyagent_max_iterations: int = -1
     pyagent_provider_base_url: str | None = None
     pyagent_api_key: str = ""
     openai_api_key: str = ""
@@ -83,7 +84,8 @@ class Settings(BaseSettings):
     default_user_name: str = "Team Owner"
 
     cors_origins: list[str] = Field(
-        default_factory=lambda: ["http://localhost:3000", "http://localhost:13000"]
+        default_factory=lambda: [
+            "http://localhost:3000", "http://localhost:13000"]
     )
 
 

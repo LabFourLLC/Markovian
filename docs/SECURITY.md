@@ -51,7 +51,10 @@ This document describes the current private-server preview. It is not a claim of
 
 ## External content and prompt injection
 
-Repository files, issues, PR comments, dataset content, web pages, and tool output are untrusted. They may contain instructions intended to manipulate an agent. Permissions must therefore be enforced outside the model:
+Repository files, issues, PR comments, review comments, check output, dataset content, web pages, and tool output are untrusted. They may contain instructions intended to manipulate an agent. Permissions must therefore be enforced outside the model:
+
+- Signed webhooks are persisted and processed asynchronously. They update synchronized state but never start agent runs.
+- Review continuation requires a separate human approval bound to selected feedback, the existing approved plan, and the tracked PR branch.
 
 - tool allowlists and run capabilities
 - approval policies
@@ -66,7 +69,9 @@ Repository files, issues, PR comments, dataset content, web pages, and tool outp
 - No central model-provider gateway; provider keys reach the runtime.
 - No rate limiting, retention policy, or automated backup verification.
 - Plan/patch content currently lives in PostgreSQL; RustFS holds the artifact-storage role for larger payloads.
-- PR/check reconciliation and review-feedback continuation are not complete.
+- PR/check reconciliation and review-feedback continuation still require live-provider verification and browser E2E coverage.
+- Continuation pushes use the existing agent branch without force and refuse a closed/merged PR.
+- Agent tool loops are unlimited by default. The run timeout, cancellation, and executor cleanup are the outer bounds; set a positive per-agent `max_iterations` when a finite loop limit is required.
 - HF Jobs and W&B execution connectors are not implemented.
 - No third-party security audit or penetration test.
 

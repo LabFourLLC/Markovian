@@ -121,4 +121,5 @@ async def test_gateway_tools_create_proposals_and_audit(
         invocations = (
             await session.scalars(select(ToolInvocation).order_by(ToolInvocation.started_at))
         ).all()
-        assert [item.status for item in invocations] == ["succeeded", "succeeded"]
+        assert [item.status for item in invocations] == [
+            "succeeded", "succeeded"]

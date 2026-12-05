@@ -46,7 +46,14 @@ curl -c cookies.txt -X POST http://127.0.0.1:18000/api/v1/auth/login \
 | GET/PATCH/DELETE | `/issues/{id}` | Read/update/delete issue |
 | GET | `/issues/{id}/artifacts` | Issue artifacts |
 | PATCH | `/artifacts/{id}` | Edit implementation plan content |
-| POST | `/artifacts/{id}/decision` | Approve/reject implementation plan |
+| POST | `/artifacts/{id}/decision` | Approve/reject an implementation plan or continuation |
+| GET | `/issues/{id}/pull-requests` | Normalized PRs linked to an issue |
+| GET | `/projects/{id}/pull-requests` | PRs linked to a project |
+| GET | `/pull-requests/{id}` | PR state, branches, review and check summary |
+| GET | `/pull-requests/{id}/checks` | Synchronized check runs |
+| GET | `/pull-requests/{id}/feedback` | Reviews, review comments, and PR comments |
+| POST | `/pull-requests/{id}/sync` | Reconcile immediately with the provider |
+| POST | `/pull-requests/{id}/continuations` | Create an approval-bound same-branch revision run |
 
 ## Agents and runs
 
@@ -56,12 +63,16 @@ curl -c cookies.txt -X POST http://127.0.0.1:18000/api/v1/auth/login \
 | GET | `/agents/{slug}` | Read latest agent definition |
 | PUT | `/agents/{slug}/model-profile` | Assign model profile |
 | POST | `/agent-runs` | Create a run |
-| GET | `/agent-runs` | List runs, optionally by project |
+| GET | `/agent-runs` | List runs with project/issue/status/mode/agent filters |
+| GET | `/agent-runs/page` | Cursor-paginated Run Center feed |
 | GET | `/agent-runs/{id}` | Read run |
-| POST | `/agent-runs/{id}/cancel` | Cancel run |
+| POST | `/agent-runs/{id}/cancel` | Request cancellation, revoke capability, stop executor |
+| POST | `/agent-runs/{id}/retry` | Create a linked retry; external execution requires approval |
 | GET | `/agent-runs/{id}/events` | Persisted event list |
-| GET | `/agent-runs/{id}/events/stream` | SSE event stream |
+| GET | `/agent-runs/{id}/events/stream` | SSE event stream with `Last-Event-ID` replay |
+| GET | `/agent-runs/{id}/artifacts` | Run artifacts |
 | GET | `/agent-runs/{id}/tool-invocations` | Tool audit records |
+| GET | `/inbox` | Actionable approvals, failures, feedback, and completed work |
 | GET | `/proposals` | List proposals, optionally by project/status |
 | GET | `/proposals/{id}` | Read proposal |
 | POST | `/proposals/{id}/decision` | Approve/reject project changeset |
@@ -95,7 +106,21 @@ curl -b cookies.txt -X POST http://127.0.0.1:18000/api/v1/agent-runs \
   }'
 ```
 
-Execution requires an approved implementation-plan artifact. The backend creates the branch, commits, pushes, and opens the draft PR.
+Execution requires an approved implementation-plan artifact. The backend snapshots the approved content, creates the branch, commits, pushes, and idempotently opens the draft PR.
+
+### Create a feedback continuation
+
+```bash
+curl -b cookies.txt -X POST \
+  http://127.0.0.1:18000/api/v1/pull-requests/PR_UUID/continuations \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "feedback_ids": ["FEEDBACK_UUID"],
+    "prompt": "Address the selected review feedback and run tests."
+  }'
+```
+
+The response contains a `revise` run in `awaiting_approval` and a `continuation_plan` artifact. Approve that artifact through `/artifacts/{id}/decision` to queue the run. The executor fetches the existing PR branch and pushes without force; it never opens a duplicate PR.
 
 ## Model providers
 

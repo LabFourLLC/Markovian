@@ -10,6 +10,7 @@ from control_center.api.routes import (
     issues,
     model_profiles,
     projects,
+    pull_requests,
     users,
 )
 
@@ -21,4 +22,5 @@ api_router.include_router(model_profiles.router)
 api_router.include_router(integrations.router)
 api_router.include_router(projects.router)
 api_router.include_router(issues.router)
+api_router.include_router(pull_requests.router)
 api_router.include_router(agents.router)

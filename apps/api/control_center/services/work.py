@@ -21,7 +21,8 @@ async def get_project(
     session: AsyncSession, workspace_id: uuid.UUID, project_id: uuid.UUID
 ) -> Project:
     project = await session.scalar(
-        select(Project).where(Project.id == project_id, Project.workspace_id == workspace_id)
+        select(Project).where(Project.id == project_id,
+                              Project.workspace_id == workspace_id)
     )
     if project is None:
         raise HTTPException(status_code=404, detail="Project not found")
@@ -47,7 +48,8 @@ async def get_default_state(session: AsyncSession, workspace_id: uuid.UUID) -> W
         .limit(1)
     )
     if state is None:
-        raise HTTPException(status_code=409, detail="Workspace has no workflow states")
+        raise HTTPException(
+            status_code=409, detail="Workspace has no workflow states")
     return state
 
 
@@ -61,7 +63,8 @@ async def validate_state(
         )
     )
     if state is None:
-        raise HTTPException(status_code=422, detail="Workflow state does not belong to workspace")
+        raise HTTPException(
+            status_code=422, detail="Workflow state does not belong to workspace")
 
 
 async def validate_issue_links(
@@ -78,7 +81,8 @@ async def validate_issue_links(
             )
         )
         if milestone is None:
-            raise HTTPException(status_code=422, detail="Milestone does not belong to project")
+            raise HTTPException(
+                status_code=422, detail="Milestone does not belong to project")
     if deliverable_id is not None:
         deliverable = await session.scalar(
             select(Deliverable).where(
@@ -87,7 +91,8 @@ async def validate_issue_links(
             )
         )
         if deliverable is None:
-            raise HTTPException(status_code=422, detail="Deliverable does not belong to project")
+            raise HTTPException(
+                status_code=422, detail="Deliverable does not belong to project")
 
 
 async def next_issue_number(session: AsyncSession, project_id: uuid.UUID) -> int:
@@ -150,6 +155,7 @@ async def create_issue(
 
 async def list_project_issues(session: AsyncSession, project_id: uuid.UUID) -> Sequence[Issue]:
     result = await session.scalars(
-        select(Issue).where(Issue.project_id == project_id).order_by(Issue.rank, Issue.number)
+        select(Issue).where(Issue.project_id == project_id).order_by(
+            Issue.rank, Issue.number)
     )
     return result.all()

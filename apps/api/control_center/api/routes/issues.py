@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import uuid
 from datetime import UTC, datetime
 
@@ -7,7 +8,7 @@ from fastapi import APIRouter, HTTPException, Response, status
 from sqlalchemy import select
 
 from control_center.api.deps import ContextDep, SessionDep
-from control_center.models import ActivityEvent, Artifact, Issue
+from control_center.models import ActivityEvent, AgentRun, Artifact, Issue, RunEvent
 from control_center.schemas import (
     ArtifactDecision,
     ArtifactRead,
@@ -72,7 +73,8 @@ async def list_issue_artifacts(
 ) -> list[Artifact]:
     await get_issue(session, context.workspace_id, issue_id)
     result = await session.scalars(
-        select(Artifact).where(Artifact.issue_id == issue_id).order_by(Artifact.created_at.desc())
+        select(Artifact).where(Artifact.issue_id ==
+                               issue_id).order_by(Artifact.created_at.desc())
     )
     return list(result.all())
 
@@ -93,7 +95,8 @@ async def update_artifact(
     if artifact is None:
         raise HTTPException(status_code=404, detail="Artifact not found")
     if artifact.kind != "implementation_plan":
-        raise HTTPException(status_code=409, detail="This artifact type is not editable")
+        raise HTTPException(
+            status_code=409, detail="This artifact type is not editable")
     changes = payload.model_dump(exclude_unset=True)
     for key, value in changes.items():
         setattr(artifact, key, value)
@@ -121,9 +124,15 @@ async def decide_artifact(
     )
     if artifact is None:
         raise HTTPException(status_code=404, detail="Artifact not found")
-    if artifact.kind != "implementation_plan":
-        raise HTTPException(status_code=409, detail="Only implementation plans can be approved")
-    artifact.approval_status = "approved" if payload.decision == "approve" else "rejected"
+    if artifact.kind not in {"implementation_plan", "continuation_plan"}:
+        raise HTTPException(
+            status_code=409, detail="This artifact type cannot be approved")
+    if artifact.approval_status != "draft":
+        raise HTTPException(
+            status_code=409, detail="Artifact has already been decided")
+
+    approved = payload.decision == "approve"
+    artifact.approval_status = "approved" if approved else "rejected"
     artifact.approved_by = context.user_id
     artifact.approved_at = datetime.now(UTC)
     if payload.note:
@@ -131,6 +140,54 @@ async def decide_artifact(
             **artifact.artifact_metadata,
             "approval_note": payload.note,
         }
+
+    if artifact.kind == "continuation_plan":
+        run = await session.scalar(
+            select(AgentRun).where(
+                AgentRun.workspace_id == context.workspace_id,
+                AgentRun.approval_artifact_id == artifact.id,
+            )
+        )
+        if run is None or run.status != "awaiting_approval":
+            raise HTTPException(
+                status_code=409, detail="Continuation run is not awaiting approval")
+        if approved and run.source_artifact_id is not None:
+            plan = await session.get(Artifact, run.source_artifact_id)
+            if plan is None or plan.approval_status != "approved":
+                raise HTTPException(
+                    status_code=409,
+                    detail="The source implementation plan is no longer approved",
+                )
+            current_hash = hashlib.sha256(
+                plan.content.encode("utf-8")).hexdigest()
+            if run.plan_content_hash and current_hash != run.plan_content_hash:
+                raise HTTPException(
+                    status_code=409,
+                    detail=(
+                        "The source implementation plan changed after continuation was requested"
+                    ),
+                )
+        run.status = "queued" if approved else "cancelled"
+        if not approved:
+            run.completed_at = datetime.now(UTC)
+        last_sequence = await session.scalar(
+            select(RunEvent.sequence)
+            .where(RunEvent.run_id == run.id)
+            .order_by(RunEvent.sequence.desc())
+            .limit(1)
+        )
+        session.add(
+            RunEvent(
+                run_id=run.id,
+                sequence=int(last_sequence or 0) + 1,
+                type="run.approved" if approved else "run.cancelled",
+                payload={
+                    "status": run.status,
+                    "approval_artifact_id": str(artifact.id),
+                    "actor_user_id": str(context.user_id),
+                },
+            )
+        )
     await session.commit()
     await session.refresh(artifact)
     return artifact
@@ -176,7 +233,8 @@ async def update_issue(
     if "state_id" in changes:
         state_id = changes["state_id"]
         if state_id is None:
-            raise HTTPException(status_code=422, detail="Issue state cannot be null")
+            raise HTTPException(
+                status_code=422, detail="Issue state cannot be null")
         await validate_state(session, context.workspace_id, state_id)
     milestone_id = changes.get("milestone_id", issue.milestone_id)
     deliverable_id = changes.get("deliverable_id", issue.deliverable_id)

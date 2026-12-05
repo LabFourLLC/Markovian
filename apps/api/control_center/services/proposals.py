@@ -37,7 +37,8 @@ async def decide_proposal(
 ) -> Proposal:
     proposal = await get_proposal(session, workspace_id, proposal_id)
     if proposal.status != "pending":
-        raise HTTPException(status_code=409, detail="Proposal has already been decided")
+        raise HTTPException(
+            status_code=409, detail="Proposal has already been decided")
 
     if decision == "reject":
         proposal.status = "rejected"
@@ -59,7 +60,8 @@ async def decide_proposal(
         counts = await apply_operations(session, project=project, operations=operations)
     except (ValidationError, ValueError) as exc:
         await session.rollback()
-        raise HTTPException(status_code=422, detail=f"Invalid changeset: {exc}") from exc
+        raise HTTPException(
+            status_code=422, detail=f"Invalid changeset: {exc}") from exc
 
     proposal.status = "applied"
     session.add(

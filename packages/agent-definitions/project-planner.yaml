@@ -3,7 +3,7 @@ revision: 1
 name: Project Planner
 description: Turns a product brief into a reviewable project plan. Cannot modify the project directly.
 model_profile: null
-max_iterations: 12
+max_iterations: -1
 skills: []
 allowed_tools:
   - project.get_context

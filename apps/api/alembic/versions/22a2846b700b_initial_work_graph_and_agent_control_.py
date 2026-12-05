@@ -57,7 +57,8 @@ def upgrade() -> None:
         sa.Column("is_active", sa.Boolean(), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
-        sa.ForeignKeyConstraint(["workspace_id"], ["workspaces.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(
+            ["workspace_id"], ["workspaces.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("workspace_id", "slug", "revision"),
     )
@@ -78,7 +79,8 @@ def upgrade() -> None:
         sa.Column("credential_ref", sa.String(length=500), nullable=True),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
-        sa.ForeignKeyConstraint(["workspace_id"], ["workspaces.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(
+            ["workspace_id"], ["workspaces.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("workspace_id", "provider", "name"),
     )
@@ -97,11 +99,13 @@ def upgrade() -> None:
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
         sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
-        sa.ForeignKeyConstraint(["workspace_id"], ["workspaces.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(
+            ["workspace_id"], ["workspaces.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("workspace_id", "user_id"),
     )
-    op.create_index(op.f("ix_memberships_user_id"), "memberships", ["user_id"], unique=False)
+    op.create_index(op.f("ix_memberships_user_id"),
+                    "memberships", ["user_id"], unique=False)
     op.create_index(
         op.f("ix_memberships_workspace_id"), "memberships", ["workspace_id"], unique=False
     )
@@ -115,11 +119,13 @@ def upgrade() -> None:
         sa.Column("status", sa.String(length=30), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
-        sa.ForeignKeyConstraint(["workspace_id"], ["workspaces.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(
+            ["workspace_id"], ["workspaces.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("workspace_id", "key"),
     )
-    op.create_index(op.f("ix_projects_workspace_id"), "projects", ["workspace_id"], unique=False)
+    op.create_index(op.f("ix_projects_workspace_id"),
+                    "projects", ["workspace_id"], unique=False)
     op.create_table(
         "workflow_states",
         sa.Column("id", sa.Uuid(), nullable=False),
@@ -130,7 +136,8 @@ def upgrade() -> None:
         sa.Column("position", sa.Integer(), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
-        sa.ForeignKeyConstraint(["workspace_id"], ["workspaces.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(
+            ["workspace_id"], ["workspaces.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("workspace_id", "name"),
     )
@@ -148,10 +155,12 @@ def upgrade() -> None:
         sa.Column("position", sa.Integer(), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
-        sa.ForeignKeyConstraint(["project_id"], ["projects.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(
+            ["project_id"], ["projects.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
     )
-    op.create_index(op.f("ix_milestones_project_id"), "milestones", ["project_id"], unique=False)
+    op.create_index(op.f("ix_milestones_project_id"),
+                    "milestones", ["project_id"], unique=False)
     op.create_table(
         "deliverables",
         sa.Column("id", sa.Uuid(), nullable=False),
@@ -164,8 +173,10 @@ def upgrade() -> None:
         sa.Column("position", sa.Integer(), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
-        sa.ForeignKeyConstraint(["milestone_id"], ["milestones.id"], ondelete="SET NULL"),
-        sa.ForeignKeyConstraint(["project_id"], ["projects.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(
+            ["milestone_id"], ["milestones.id"], ondelete="SET NULL"),
+        sa.ForeignKeyConstraint(
+            ["project_id"], ["projects.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
     )
     op.create_index(
@@ -190,10 +201,14 @@ def upgrade() -> None:
         sa.Column("rank", sa.Float(), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
-        sa.ForeignKeyConstraint(["assignee_id"], ["users.id"], ondelete="SET NULL"),
-        sa.ForeignKeyConstraint(["deliverable_id"], ["deliverables.id"], ondelete="SET NULL"),
-        sa.ForeignKeyConstraint(["milestone_id"], ["milestones.id"], ondelete="SET NULL"),
-        sa.ForeignKeyConstraint(["project_id"], ["projects.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(
+            ["assignee_id"], ["users.id"], ondelete="SET NULL"),
+        sa.ForeignKeyConstraint(["deliverable_id"], [
+                                "deliverables.id"], ondelete="SET NULL"),
+        sa.ForeignKeyConstraint(
+            ["milestone_id"], ["milestones.id"], ondelete="SET NULL"),
+        sa.ForeignKeyConstraint(
+            ["project_id"], ["projects.id"], ondelete="CASCADE"),
         sa.ForeignKeyConstraint(
             ["state_id"],
             ["workflow_states.id"],
@@ -201,11 +216,16 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("project_id", "number"),
     )
-    op.create_index(op.f("ix_issues_assignee_id"), "issues", ["assignee_id"], unique=False)
-    op.create_index(op.f("ix_issues_deliverable_id"), "issues", ["deliverable_id"], unique=False)
-    op.create_index(op.f("ix_issues_milestone_id"), "issues", ["milestone_id"], unique=False)
-    op.create_index(op.f("ix_issues_project_id"), "issues", ["project_id"], unique=False)
-    op.create_index(op.f("ix_issues_state_id"), "issues", ["state_id"], unique=False)
+    op.create_index(op.f("ix_issues_assignee_id"),
+                    "issues", ["assignee_id"], unique=False)
+    op.create_index(op.f("ix_issues_deliverable_id"),
+                    "issues", ["deliverable_id"], unique=False)
+    op.create_index(op.f("ix_issues_milestone_id"),
+                    "issues", ["milestone_id"], unique=False)
+    op.create_index(op.f("ix_issues_project_id"),
+                    "issues", ["project_id"], unique=False)
+    op.create_index(op.f("ix_issues_state_id"),
+                    "issues", ["state_id"], unique=False)
     op.create_table(
         "activity_events",
         sa.Column("id", sa.Uuid(), nullable=False),
@@ -217,9 +237,12 @@ def upgrade() -> None:
         sa.Column("event_type", sa.String(length=100), nullable=False),
         sa.Column("payload", sa.JSON(), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
-        sa.ForeignKeyConstraint(["issue_id"], ["issues.id"], ondelete="CASCADE"),
-        sa.ForeignKeyConstraint(["project_id"], ["projects.id"], ondelete="CASCADE"),
-        sa.ForeignKeyConstraint(["workspace_id"], ["workspaces.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(
+            ["issue_id"], ["issues.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(
+            ["project_id"], ["projects.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(
+            ["workspace_id"], ["workspaces.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
     )
     op.create_index(
@@ -255,9 +278,12 @@ def upgrade() -> None:
             ["agent_definition_id"],
             ["agent_definitions.id"],
         ),
-        sa.ForeignKeyConstraint(["issue_id"], ["issues.id"], ondelete="CASCADE"),
-        sa.ForeignKeyConstraint(["project_id"], ["projects.id"], ondelete="CASCADE"),
-        sa.ForeignKeyConstraint(["workspace_id"], ["workspaces.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(
+            ["issue_id"], ["issues.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(
+            ["project_id"], ["projects.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(
+            ["workspace_id"], ["workspaces.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
     )
     op.create_index(
@@ -266,9 +292,12 @@ def upgrade() -> None:
         ["agent_definition_id"],
         unique=False,
     )
-    op.create_index(op.f("ix_agent_runs_issue_id"), "agent_runs", ["issue_id"], unique=False)
-    op.create_index(op.f("ix_agent_runs_project_id"), "agent_runs", ["project_id"], unique=False)
-    op.create_index(op.f("ix_agent_runs_status"), "agent_runs", ["status"], unique=False)
+    op.create_index(op.f("ix_agent_runs_issue_id"),
+                    "agent_runs", ["issue_id"], unique=False)
+    op.create_index(op.f("ix_agent_runs_project_id"),
+                    "agent_runs", ["project_id"], unique=False)
+    op.create_index(op.f("ix_agent_runs_status"),
+                    "agent_runs", ["status"], unique=False)
     op.create_index(
         op.f("ix_agent_runs_workspace_id"), "agent_runs", ["workspace_id"], unique=False
     )
@@ -283,14 +312,20 @@ def upgrade() -> None:
         sa.Column("uri", sa.String(length=1000), nullable=False),
         sa.Column("artifact_metadata", sa.JSON(), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
-        sa.ForeignKeyConstraint(["issue_id"], ["issues.id"], ondelete="SET NULL"),
-        sa.ForeignKeyConstraint(["run_id"], ["agent_runs.id"], ondelete="SET NULL"),
-        sa.ForeignKeyConstraint(["workspace_id"], ["workspaces.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(
+            ["issue_id"], ["issues.id"], ondelete="SET NULL"),
+        sa.ForeignKeyConstraint(
+            ["run_id"], ["agent_runs.id"], ondelete="SET NULL"),
+        sa.ForeignKeyConstraint(
+            ["workspace_id"], ["workspaces.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
     )
-    op.create_index(op.f("ix_artifacts_issue_id"), "artifacts", ["issue_id"], unique=False)
-    op.create_index(op.f("ix_artifacts_run_id"), "artifacts", ["run_id"], unique=False)
-    op.create_index(op.f("ix_artifacts_workspace_id"), "artifacts", ["workspace_id"], unique=False)
+    op.create_index(op.f("ix_artifacts_issue_id"),
+                    "artifacts", ["issue_id"], unique=False)
+    op.create_index(op.f("ix_artifacts_run_id"),
+                    "artifacts", ["run_id"], unique=False)
+    op.create_index(op.f("ix_artifacts_workspace_id"),
+                    "artifacts", ["workspace_id"], unique=False)
     op.create_table(
         "proposals",
         sa.Column("id", sa.Uuid(), nullable=False),
@@ -303,14 +338,19 @@ def upgrade() -> None:
         sa.Column("decided_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
-        sa.ForeignKeyConstraint(["project_id"], ["projects.id"], ondelete="CASCADE"),
-        sa.ForeignKeyConstraint(["run_id"], ["agent_runs.id"], ondelete="CASCADE"),
-        sa.ForeignKeyConstraint(["workspace_id"], ["workspaces.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(
+            ["project_id"], ["projects.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(
+            ["run_id"], ["agent_runs.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(
+            ["workspace_id"], ["workspaces.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("run_id"),
     )
-    op.create_index(op.f("ix_proposals_project_id"), "proposals", ["project_id"], unique=False)
-    op.create_index(op.f("ix_proposals_workspace_id"), "proposals", ["workspace_id"], unique=False)
+    op.create_index(op.f("ix_proposals_project_id"),
+                    "proposals", ["project_id"], unique=False)
+    op.create_index(op.f("ix_proposals_workspace_id"),
+                    "proposals", ["workspace_id"], unique=False)
     op.create_table(
         "run_events",
         sa.Column("id", sa.Uuid(), nullable=False),
@@ -319,11 +359,13 @@ def upgrade() -> None:
         sa.Column("type", sa.String(length=80), nullable=False),
         sa.Column("payload", sa.JSON(), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
-        sa.ForeignKeyConstraint(["run_id"], ["agent_runs.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(
+            ["run_id"], ["agent_runs.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("run_id", "sequence"),
     )
-    op.create_index(op.f("ix_run_events_run_id"), "run_events", ["run_id"], unique=False)
+    op.create_index(op.f("ix_run_events_run_id"),
+                    "run_events", ["run_id"], unique=False)
     op.create_table(
         "approvals",
         sa.Column("id", sa.Uuid(), nullable=False),
@@ -336,10 +378,12 @@ def upgrade() -> None:
             ["actor_user_id"],
             ["users.id"],
         ),
-        sa.ForeignKeyConstraint(["proposal_id"], ["proposals.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(
+            ["proposal_id"], ["proposals.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
     )
-    op.create_index(op.f("ix_approvals_proposal_id"), "approvals", ["proposal_id"], unique=False)
+    op.create_index(op.f("ix_approvals_proposal_id"),
+                    "approvals", ["proposal_id"], unique=False)
     # ### end Alembic commands ###
 
 
@@ -360,11 +404,15 @@ def downgrade() -> None:
     op.drop_index(op.f("ix_agent_runs_status"), table_name="agent_runs")
     op.drop_index(op.f("ix_agent_runs_project_id"), table_name="agent_runs")
     op.drop_index(op.f("ix_agent_runs_issue_id"), table_name="agent_runs")
-    op.drop_index(op.f("ix_agent_runs_agent_definition_id"), table_name="agent_runs")
+    op.drop_index(op.f("ix_agent_runs_agent_definition_id"),
+                  table_name="agent_runs")
     op.drop_table("agent_runs")
-    op.drop_index(op.f("ix_activity_events_workspace_id"), table_name="activity_events")
-    op.drop_index(op.f("ix_activity_events_project_id"), table_name="activity_events")
-    op.drop_index(op.f("ix_activity_events_issue_id"), table_name="activity_events")
+    op.drop_index(op.f("ix_activity_events_workspace_id"),
+                  table_name="activity_events")
+    op.drop_index(op.f("ix_activity_events_project_id"),
+                  table_name="activity_events")
+    op.drop_index(op.f("ix_activity_events_issue_id"),
+                  table_name="activity_events")
     op.drop_table("activity_events")
     op.drop_index(op.f("ix_issues_state_id"), table_name="issues")
     op.drop_index(op.f("ix_issues_project_id"), table_name="issues")
@@ -372,23 +420,28 @@ def downgrade() -> None:
     op.drop_index(op.f("ix_issues_deliverable_id"), table_name="issues")
     op.drop_index(op.f("ix_issues_assignee_id"), table_name="issues")
     op.drop_table("issues")
-    op.drop_index(op.f("ix_deliverables_project_id"), table_name="deliverables")
-    op.drop_index(op.f("ix_deliverables_milestone_id"), table_name="deliverables")
+    op.drop_index(op.f("ix_deliverables_project_id"),
+                  table_name="deliverables")
+    op.drop_index(op.f("ix_deliverables_milestone_id"),
+                  table_name="deliverables")
     op.drop_table("deliverables")
     op.drop_index(op.f("ix_milestones_project_id"), table_name="milestones")
     op.drop_table("milestones")
-    op.drop_index(op.f("ix_workflow_states_workspace_id"), table_name="workflow_states")
+    op.drop_index(op.f("ix_workflow_states_workspace_id"),
+                  table_name="workflow_states")
     op.drop_table("workflow_states")
     op.drop_index(op.f("ix_projects_workspace_id"), table_name="projects")
     op.drop_table("projects")
-    op.drop_index(op.f("ix_memberships_workspace_id"), table_name="memberships")
+    op.drop_index(op.f("ix_memberships_workspace_id"),
+                  table_name="memberships")
     op.drop_index(op.f("ix_memberships_user_id"), table_name="memberships")
     op.drop_table("memberships")
     op.drop_index(
         op.f("ix_integration_connections_workspace_id"), table_name="integration_connections"
     )
     op.drop_table("integration_connections")
-    op.drop_index(op.f("ix_agent_definitions_workspace_id"), table_name="agent_definitions")
+    op.drop_index(op.f("ix_agent_definitions_workspace_id"),
+                  table_name="agent_definitions")
     op.drop_table("agent_definitions")
     op.drop_table("workspaces")
     op.drop_table("users")

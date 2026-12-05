@@ -4,6 +4,7 @@
 
 ### Added
 
+- Configurable PyAgent tool-loop limits with an unlimited default (`max_iterations: -1`)
 - Workspace-scoped projects, milestones, deliverables, issues, workflow states, and activity
 - Drag-and-drop boards, issue detail pages, and issue deletion
 - Local username/password and OIDC authentication with team roles
@@ -13,7 +14,10 @@
 - Provider-neutral Git connector boundary
 - Project Planner changesets with persistent proposals and approval
 - Read-only implementation planning with editable Markdown artifacts
-- Approved isolated execution with branch push and draft-PR creation
+- Approved isolated execution with branch push and idempotent draft-PR creation
+- PR/check synchronization, review feedback, and approval-bound same-branch continuations
+- Run Center with cursor pagination, SSE replay, tool/artifact inspection, cancellation, and retry
+- Actionable Inbox for approvals, failures, feedback, and completed execution
 - Run-scoped MCP tool gateway and per-run Docker executor
 - Durable runs, events, tool invocations, proposals, approvals, and artifacts
 - RustFS S3-compatible artifact storage
@@ -28,6 +32,14 @@
 - GitHub App creation works without a public webhook URL; webhooks are disabled locally.
 - Executor push uses an inline Git credential helper instead of a non-executable `/tmp` script.
 - Execution diff capture includes newly created files.
+- Cancelled runs now receive terminal events and actively stop their executor container.
+- Execution plans are revalidated and content-hash checked before work begins.
+- Webhook signatures are verified before duplicate handling, and processing is idempotent.
+- Repository discovery refreshes installation tokens after GitHub App repository-access changes.
+- Private-repository clones no longer rely on an executable helper in the executor's noexec `/tmp`.
+- Executor startup failures no longer deadlock the worker while recording the failed run.
+- Retry/continuation run events no longer collide on sequence 1.
+- Same-branch continuation checks out the fetched `FETCH_HEAD` after resuming a PR branch.
 - Deleted model profiles clear agent assignments.
 - The Projects navigation item now opens a dedicated project list.
 

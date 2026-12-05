@@ -7,7 +7,8 @@ from pydantic import ValidationError
 
 from control_center.agents.registry import TOOL_REGISTRY, AgentDefinitionSpec, load_agent_specs
 
-DEFINITIONS = Path(__file__).resolve().parents[3] / "packages" / "agent-definitions"
+DEFINITIONS = Path(__file__).resolve(
+).parents[3] / "packages" / "agent-definitions"
 
 
 def test_agent_tool_boundaries() -> None:
@@ -22,7 +23,8 @@ def test_agent_tool_boundaries() -> None:
     assert planner.approval_policy["project.apply_changeset"] == "human"
 
     reviewer = specs["code-reviewer"]
-    assert all(TOOL_REGISTRY[name].access == "read" for name in reviewer.allowed_tools)
+    assert all(TOOL_REGISTRY[name].access ==
+               "read" for name in reviewer.allowed_tools)
 
     engineer = specs["software-engineer"]
     assert "workspace.write" in engineer.allowed_tools
@@ -42,3 +44,25 @@ def test_unknown_tool_is_rejected() -> None:
             system_prompt="Do things",
             allowed_tools=["shell.unrestricted"],
         )
+
+
+def test_agent_iteration_limit_defaults_to_unlimited() -> None:
+    specs = load_agent_specs(DEFINITIONS)
+    assert specs
+    assert all(spec.max_iterations == -1 for spec in specs)
+    assert (
+        AgentDefinitionSpec(
+            slug="default-agent",
+            name="Default",
+            system_prompt="Work carefully",
+        ).max_iterations
+        == -1
+    )
+    for invalid in (0, -2):
+        with pytest.raises(ValidationError, match="max_iterations"):
+            AgentDefinitionSpec(
+                slug="invalid-agent",
+                name="Invalid",
+                system_prompt="Work carefully",
+                max_iterations=invalid,
+            )

@@ -9,7 +9,11 @@ import pytest
 from sqlalchemy import select
 
 from control_center.models import IntegrationConnection, Workspace
-from control_center.services.github import encrypt_app_secrets, verify_webhook_signature
+from control_center.services.github import (
+    encrypt_app_secrets,
+    list_installation_repositories,
+    verify_webhook_signature,
+)
 
 
 @pytest.mark.asyncio
@@ -25,7 +29,8 @@ async def test_manifest_and_webhook_signature(client) -> None:
 
     secret = "webhook-secret"
     body = b'{"zen":"Keep it simple."}'
-    signature = "sha256=" + hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
+    signature = "sha256=" + \
+        hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
     assert verify_webhook_signature(secret, body, signature)
     assert not verify_webhook_signature(secret, body, "sha256=bad")
 
@@ -88,6 +93,33 @@ async def test_repository_discovery_and_project_link(client, session_factory, mo
     assert link_response.status_code == 201, link_response.text
     links = (await client.get(f"/api/v1/projects/{project['id']}/resources")).json()
     assert links[0]["resource"]["name"] == "jacobrenn/PersonalCloud"
+
+
+@pytest.mark.asyncio
+async def test_repository_discovery_refreshes_installation_token(monkeypatch) -> None:
+    calls: list[bool] = []
+
+    async def fake_installation_token(_connection, *, force_refresh: bool = False) -> str:
+        calls.append(force_refresh)
+        return "token"
+
+    async def fake_github_request(_connection, _method, _path, **_kwargs):
+        return {"repositories": []}
+
+    monkeypatch.setattr(
+        "control_center.services.github.installation_token", fake_installation_token
+    )
+    monkeypatch.setattr(
+        "control_center.services.github.github_request", fake_github_request)
+    connection = IntegrationConnection(
+        workspace_id=uuid.uuid4(),
+        provider="github",
+        name="Refresh test",
+        status="active",
+        config={},
+    )
+    assert await list_installation_repositories(connection) == []
+    assert calls == [True]
 
 
 @pytest.mark.asyncio

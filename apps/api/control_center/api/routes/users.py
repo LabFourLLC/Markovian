@@ -87,7 +87,8 @@ async def create_user(
     context: ContextDep,
 ) -> TeamMemberRead:
     if payload.role in {"admin", "owner"} and context.role != "owner":
-        raise HTTPException(status_code=403, detail="Only an owner can create admins")
+        raise HTTPException(
+            status_code=403, detail="Only an owner can create admins")
     try:
         user = await create_local_user(
             session,
@@ -113,19 +114,24 @@ async def update_user(
 ) -> TeamMemberRead:
     user, membership = await _get_member(session, context.workspace_id, user_id)
     if membership.role == "owner" and context.role != "owner":
-        raise HTTPException(status_code=403, detail="Only an owner can modify an owner")
+        raise HTTPException(
+            status_code=403, detail="Only an owner can modify an owner")
     if payload.role in {"admin", "owner"} and context.role != "owner":
-        raise HTTPException(status_code=403, detail="Only an owner can grant this role")
+        raise HTTPException(
+            status_code=403, detail="Only an owner can grant this role")
 
     changes = payload.model_dump(exclude_unset=True)
     removes_owner = membership.role == "owner" and (
-        changes.get("role", "owner") != "owner" or changes.get("is_active") is False
+        changes.get("role", "owner") != "owner" or changes.get(
+            "is_active") is False
     )
     if removes_owner and await _owner_count(session, context.workspace_id) <= 1:
-        raise HTTPException(status_code=409, detail="The last owner cannot be removed")
+        raise HTTPException(
+            status_code=409, detail="The last owner cannot be removed")
 
     for key, value in changes.items():
-        setattr(user if key in {"display_name", "is_active"} else membership, key, value)
+        setattr(user if key in {"display_name",
+                "is_active"} else membership, key, value)
     await session.commit()
     return await _member_read(session, user, membership)
 
@@ -139,7 +145,8 @@ async def reset_password(
 ) -> Response:
     user, membership = await _get_member(session, context.workspace_id, user_id)
     if membership.role == "owner" and context.role != "owner":
-        raise HTTPException(status_code=403, detail="Only an owner can reset an owner password")
+        raise HTTPException(
+            status_code=403, detail="Only an owner can reset an owner password")
     try:
         user.password_hash = hash_password(payload.new_password)
     except ValueError as exc:

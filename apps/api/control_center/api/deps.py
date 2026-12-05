@@ -38,7 +38,8 @@ async def current_auth(request: Request, session: SessionDep) -> CurrentAuth:
         raise HTTPException(status_code=401, detail="Not authenticated")
     membership = await get_primary_membership(session, user.id)
     if membership is None:
-        raise HTTPException(status_code=403, detail="User has no workspace membership")
+        raise HTTPException(
+            status_code=403, detail="User has no workspace membership")
     member, workspace = membership
     return CurrentAuth(
         user=user,
@@ -61,7 +62,8 @@ ContextDep = Annotated[RequestContext, Depends(request_context)]
 def require_roles(*roles: str):
     async def dependency(context: ContextDep) -> RequestContext:
         if context.role not in roles:
-            raise HTTPException(status_code=403, detail="Insufficient permissions")
+            raise HTTPException(
+                status_code=403, detail="Insufficient permissions")
         return context
 
     return dependency

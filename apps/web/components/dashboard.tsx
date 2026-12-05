@@ -130,7 +130,7 @@ export function Dashboard() {
                 {runs.data?.slice(0, 7).map((run) => (
                   <Link
                     className="run-item"
-                    href={run.project_id ? `/projects/${run.project_id}` : "/"}
+                    href={`/runs/${run.id}`}
                     key={run.id}
                   >
                     <span className={`run-status-dot ${run.status}`} />

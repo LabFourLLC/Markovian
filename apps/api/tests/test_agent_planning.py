@@ -13,7 +13,8 @@ from control_center.worker import RunWorker
 async def test_project_planner_proposes_and_approval_applies(client, session_factory) -> None:
     project_response = await client.post(
         "/api/v1/projects",
-        json={"key": "AGENT", "name": "Agent Planning", "description": "Prove the loop."},
+        json={"key": "AGENT", "name": "Agent Planning",
+              "description": "Prove the loop."},
     )
     project = project_response.json()
 
@@ -29,7 +30,8 @@ async def test_project_planner_proposes_and_approval_applies(client, session_fac
     assert run_response.status_code == 201, run_response.text
     run_id = run_response.json()["id"]
 
-    worker = RunWorker(runtime=FakeAgentRuntime(), session_factory=session_factory)
+    worker = RunWorker(runtime=FakeAgentRuntime(),
+                       session_factory=session_factory)
     claimed = await worker.claim_next_run()
     assert str(claimed) == run_id
     await worker.execute(claimed)
@@ -40,7 +42,8 @@ async def test_project_planner_proposes_and_approval_applies(client, session_fac
 
     events_response = await client.get(f"/api/v1/agent-runs/{run_id}/events")
     events = events_response.json()
-    proposal_event = next(event for event in events if event["type"] == "proposal.created")
+    proposal_event = next(
+        event for event in events if event["type"] == "proposal.created")
     proposal_id = proposal_event["payload"]["proposal_id"]
 
     proposal_response = await client.get(f"/api/v1/proposals/{proposal_id}")
@@ -96,7 +99,8 @@ async def test_issue_planning_saves_artifact(client, session_factory) -> None:
         )
     ).json()
 
-    worker = RunWorker(runtime=FakeAgentRuntime(), session_factory=session_factory)
+    worker = RunWorker(runtime=FakeAgentRuntime(),
+                       session_factory=session_factory)
     await worker.execute(uuid.UUID(run["id"]))
 
     artifacts = (await client.get(f"/api/v1/issues/{issue['id']}/artifacts")).json()
@@ -161,7 +165,8 @@ async def test_worker_recovers_interrupted_runs(client, session_factory) -> None
         stored.status = "running"
         await session.commit()
 
-    worker = RunWorker(runtime=FakeAgentRuntime(), session_factory=session_factory)
+    worker = RunWorker(runtime=FakeAgentRuntime(),
+                       session_factory=session_factory)
     await worker.recover_interrupted_runs()
 
     recovered = (await client.get(f"/api/v1/agent-runs/{run['id']}")).json()
@@ -188,7 +193,8 @@ async def test_rejected_proposal_does_not_change_project(client, session_factory
             },
         )
     ).json()
-    worker = RunWorker(runtime=FakeAgentRuntime(), session_factory=session_factory)
+    worker = RunWorker(runtime=FakeAgentRuntime(),
+                       session_factory=session_factory)
     await worker.execute(uuid.UUID(run["id"]))
     events = (await client.get(f"/api/v1/agent-runs/{run['id']}/events")).json()
     proposal_id = next(

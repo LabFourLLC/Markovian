@@ -98,7 +98,8 @@ async def create_profile(
         base_url=payload.base_url,
         billing_organization=payload.billing_organization,
         api_mode=payload.api_mode,
-        api_key_ciphertext=encrypt_secret(payload.api_key) if payload.api_key else None,
+        api_key_ciphertext=encrypt_secret(
+            payload.api_key) if payload.api_key else None,
         headers=payload.headers,
         generation=payload.generation,
         is_default=payload.is_default,
@@ -108,7 +109,8 @@ async def create_profile(
         await session.commit()
     except Exception as exc:
         await session.rollback()
-        raise HTTPException(status_code=409, detail="Profile name already exists") from exc
+        raise HTTPException(
+            status_code=409, detail="Profile name already exists") from exc
     await session.refresh(profile)
     return profile_to_read(profile)
 
@@ -130,7 +132,8 @@ async def update_profile(
         await _clear_default(session, context.workspace_id)
     if "api_key" in changes:
         api_key = changes.pop("api_key")
-        profile.api_key_ciphertext = encrypt_secret(api_key) if api_key else None
+        profile.api_key_ciphertext = encrypt_secret(
+            api_key) if api_key else None
     for key, value in changes.items():
         setattr(profile, key, value)
     await session.commit()
@@ -253,7 +256,8 @@ async def assign_agent_model(
             )
         )
         if profile is None:
-            raise HTTPException(status_code=404, detail="Model profile not found")
+            raise HTTPException(
+                status_code=404, detail="Model profile not found")
     definition.model_profile = payload.profile_name
     await session.commit()
     return AgentModelAssignment(profile_name=definition.model_profile)

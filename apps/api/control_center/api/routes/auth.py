@@ -81,7 +81,8 @@ def _clear_session_cookie(response: Response) -> None:
 async def _user_response(session: SessionDep, user: User) -> AuthUserRead:
     membership = await get_primary_membership(session, user.id)
     if membership is None:
-        raise HTTPException(status_code=403, detail="User has no workspace membership")
+        raise HTTPException(
+            status_code=403, detail="User has no workspace membership")
     member, workspace = membership
     return AuthUserRead(
         id=user.id,
@@ -108,7 +109,8 @@ async def auth_config(session: SessionDep) -> AuthConfigRead:
         local_enabled=settings.local_auth_enabled,
         oidc_enabled=settings.oidc_enabled,
         oidc_display_name=settings.oidc_display_name,
-        oidc_login_url=("/api/v1/auth/oidc/login" if settings.oidc_enabled else None),
+        oidc_login_url=(
+            "/api/v1/auth/oidc/login" if settings.oidc_enabled else None),
         setup_required=(settings.auth_mode == "authenticated" and await setup_required(session)),
     )
 
@@ -122,9 +124,11 @@ async def setup_owner(
 ) -> AuthUserRead:
     settings = get_settings()
     if settings.auth_mode != "authenticated" or not settings.local_auth_enabled:
-        raise HTTPException(status_code=409, detail="Local setup is not enabled")
+        raise HTTPException(
+            status_code=409, detail="Local setup is not enabled")
     if not await setup_required(session):
-        raise HTTPException(status_code=409, detail="The workspace is already initialized")
+        raise HTTPException(
+            status_code=409, detail="The workspace is already initialized")
     try:
         user = await initialize_owner(
             session,
@@ -154,14 +158,16 @@ async def login(
 ) -> AuthUserRead:
     settings = get_settings()
     if settings.auth_mode != "authenticated" or not settings.local_auth_enabled:
-        raise HTTPException(status_code=404, detail="Local login is not enabled")
+        raise HTTPException(
+            status_code=404, detail="Local login is not enabled")
     user = await authenticate_local(
         session,
         email=payload.email,
         password=payload.password,
     )
     if user is None:
-        raise HTTPException(status_code=401, detail="Invalid email or password")
+        raise HTTPException(
+            status_code=401, detail="Invalid email or password")
     token = await create_auth_session(
         session,
         user=user,
@@ -199,10 +205,12 @@ async def change_password(
 ) -> Response:
     settings = get_settings()
     if settings.auth_mode != "authenticated":
-        raise HTTPException(status_code=409, detail="Password changes require authenticated mode")
+        raise HTTPException(
+            status_code=409, detail="Password changes require authenticated mode")
     user = auth.user
     if not user.password_hash or not verify_password(payload.current_password, user.password_hash):
-        raise HTTPException(status_code=400, detail="Current password is incorrect")
+        raise HTTPException(
+            status_code=400, detail="Current password is incorrect")
     try:
         user.password_hash = hash_password(payload.new_password)
     except ValueError as exc:

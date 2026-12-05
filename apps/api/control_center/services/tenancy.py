@@ -56,14 +56,16 @@ async def ensure_seed_data(session: AsyncSession) -> None:
             )
         )
         if membership is None:
-            session.add(Membership(workspace_id=workspace.id, user_id=user.id, role="owner"))
+            session.add(Membership(workspace_id=workspace.id,
+                        user_id=user.id, role="owner"))
     else:
         await bootstrap_owner_from_environment(session)
 
     existing_states = {
         state.name
         for state in await session.scalars(
-            select(WorkflowState).where(WorkflowState.workspace_id == workspace.id)
+            select(WorkflowState).where(
+                WorkflowState.workspace_id == workspace.id)
         )
     }
     for position, (name, category, color) in enumerate(DEFAULT_STATES):

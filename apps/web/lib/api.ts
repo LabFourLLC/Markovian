@@ -154,10 +154,23 @@ export type Issue = {
   updated_at: string;
 };
 
+export type IssuePullRequestSummary = {
+  issue_id: string;
+  id: string;
+  number: number;
+  url: string;
+  state: string;
+  is_draft: boolean;
+  merged: boolean;
+  checks_status: string;
+  review_status: string;
+};
+
 export type Board = {
   project: Project;
   states: WorkflowState[];
   issues: Issue[];
+  pull_requests: IssuePullRequestSummary[];
 };
 
 export type AgentDefinition = {
@@ -176,19 +189,111 @@ export type AgentDefinition = {
 
 export type AgentRun = {
   id: string;
+  workspace_id: string;
   project_id: string | null;
   issue_id: string | null;
   agent_definition_id: string;
+  agent_slug: string;
   mode: string;
   status: string;
   prompt: string;
   response: string;
   error: string | null;
   pyagent_run_id: string | null;
+  source_artifact_id: string | null;
+  approval_artifact_id: string | null;
+  pull_request_id: string | null;
+  parent_run_id: string | null;
+  retry_of_run_id: string | null;
+  cancel_requested_at: string | null;
   usage: Record<string, unknown>;
   created_at: string;
   started_at: string | null;
   completed_at: string | null;
+};
+
+export type AgentRunPage = {
+  items: AgentRun[];
+  next_cursor: string | null;
+};
+
+export type ExternalPullRequest = {
+  id: string;
+  workspace_id: string;
+  project_id: string | null;
+  issue_id: string | null;
+  run_id: string | null;
+  connection_id: string;
+  repository_id: string;
+  provider: string;
+  number: number;
+  url: string;
+  title: string;
+  state: string;
+  is_draft: boolean;
+  merged: boolean;
+  head_branch: string;
+  base_branch: string;
+  head_sha: string;
+  review_status: string;
+  checks_status: string;
+  checks_summary: Record<string, number>;
+  provider_created_at: string | null;
+  provider_updated_at: string | null;
+  last_synced_at: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type PullRequestCheck = {
+  id: string;
+  pull_request_id: string;
+  external_id: string;
+  name: string;
+  status: string;
+  conclusion: string | null;
+  url: string;
+  started_at: string | null;
+  completed_at: string | null;
+  updated_at: string;
+};
+
+export type PullRequestFeedback = {
+  id: string;
+  workspace_id: string;
+  pull_request_id: string;
+  kind: string;
+  external_id: string;
+  author: string;
+  body: string;
+  url: string;
+  path: string | null;
+  line: number | null;
+  state: string;
+  provider_created_at: string | null;
+  provider_updated_at: string | null;
+  created_at: string;
+};
+
+export type PullRequestContinuation = {
+  run: AgentRun;
+  approval_artifact: Artifact;
+};
+
+export type InboxItem = {
+  id: string;
+  kind: string;
+  title: string;
+  description: string;
+  severity: "info" | "warning" | "error" | "success";
+  created_at: string;
+  project_id: string | null;
+  issue_id: string | null;
+  run_id: string | null;
+  artifact_id: string | null;
+  proposal_id: string | null;
+  pull_request_id: string | null;
+  action_url: string;
 };
 
 export type Artifact = {
@@ -213,6 +318,19 @@ export type RunEvent = {
   type: string;
   payload: Record<string, unknown>;
   created_at: string;
+};
+
+export type ToolInvocation = {
+  id: string;
+  run_id: string;
+  tool_name: string;
+  arguments: Record<string, unknown>;
+  status: string;
+  result: Record<string, unknown>;
+  error: string | null;
+  external_ref: string | null;
+  started_at: string;
+  completed_at: string | null;
 };
 
 export type Proposal = {
@@ -422,6 +540,28 @@ export const getAgents = () => api<AgentDefinition[]>("/api/v1/agents");
 export const getAgentRuns = (projectId?: string) =>
   api<AgentRun[]>(`/api/v1/agent-runs${projectId ? `?project_id=${projectId}` : ""}`);
 
+export const getAgentRunPage = (params: {
+  projectId?: string;
+  issueId?: string;
+  status?: string;
+  mode?: string;
+  agentSlug?: string;
+  cursor?: string;
+  limit?: number;
+}) => {
+  const search = new URLSearchParams();
+  if (params.projectId) search.set("project_id", params.projectId);
+  if (params.issueId) search.set("issue_id", params.issueId);
+  if (params.status) search.set("status_filter", params.status);
+  if (params.mode) search.set("mode", params.mode);
+  if (params.agentSlug) search.set("agent_slug", params.agentSlug);
+  if (params.cursor) search.set("cursor", params.cursor);
+  if (params.limit) search.set("limit", String(params.limit));
+  return api<AgentRunPage>(`/api/v1/agent-runs/page?${search.toString()}`);
+};
+
+export const getInbox = () => api<InboxItem[]>("/api/v1/inbox");
+
 export const getAgentRun = (runId: string) =>
   api<AgentRun>(`/api/v1/agent-runs/${runId}`);
 
@@ -441,8 +581,42 @@ export const createAgentRun = (payload: {
 export const cancelAgentRun = (runId: string) =>
   api<AgentRun>(`/api/v1/agent-runs/${runId}/cancel`, { method: "POST" });
 
+export const retryAgentRun = (runId: string) =>
+  api<AgentRun>(`/api/v1/agent-runs/${runId}/retry`, { method: "POST" });
+
+export const getRunArtifacts = (runId: string) =>
+  api<Artifact[]>(`/api/v1/agent-runs/${runId}/artifacts`);
+
+export const getIssuePullRequests = (issueId: string) =>
+  api<ExternalPullRequest[]>(`/api/v1/issues/${issueId}/pull-requests`);
+
+export const getPullRequest = (pullRequestId: string) =>
+  api<ExternalPullRequest>(`/api/v1/pull-requests/${pullRequestId}`);
+
+export const getPullRequestChecks = (pullRequestId: string) =>
+  api<PullRequestCheck[]>(`/api/v1/pull-requests/${pullRequestId}/checks`);
+
+export const getPullRequestFeedback = (pullRequestId: string) =>
+  api<PullRequestFeedback[]>(`/api/v1/pull-requests/${pullRequestId}/feedback`);
+
+export const syncPullRequest = (pullRequestId: string) =>
+  api<ExternalPullRequest>(`/api/v1/pull-requests/${pullRequestId}/sync`, { method: "POST" });
+
+export const createPullRequestContinuation = (
+  pullRequestId: string,
+  feedbackIds: string[],
+  prompt: string,
+) =>
+  api<PullRequestContinuation>(`/api/v1/pull-requests/${pullRequestId}/continuations`, {
+    method: "POST",
+    body: JSON.stringify({ feedback_ids: feedbackIds, prompt }),
+  });
+
 export const getRunEvents = (runId: string, after = 0) =>
   api<RunEvent[]>(`/api/v1/agent-runs/${runId}/events?after=${after}`);
+
+export const getRunToolInvocations = (runId: string) =>
+  api<ToolInvocation[]>(`/api/v1/agent-runs/${runId}/tool-invocations`);
 
 export const getProposals = (projectId?: string, status = "pending") => {
   const params = new URLSearchParams({ status });

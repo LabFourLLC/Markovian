@@ -39,7 +39,8 @@ def runtime_tool_names(
         if spec is not None:
             names.update(spec.runtime_tools)
             if include_gateway and spec.gateway:
-                names.add(f"mcp__control_center__{tool_name.replace('.', '_')}")
+                names.add(
+                    f"mcp__control_center__{tool_name.replace('.', '_')}")
     return sorted(names)
 
 
@@ -89,7 +90,8 @@ class PyAgentRuntime:
         response = await client.get(f"/agents/{definition.slug}")
         if response.status_code == 200:
             existing = response.json()
-            changed = any(existing.get(key) != value for key, value in desired.items())
+            changed = any(existing.get(key) != value for key,
+                          value in desired.items())
             if not changed:
                 return existing.get("revision")
             updated = await client.put(f"/agents/{definition.slug}", json=desired)
@@ -115,7 +117,8 @@ class PyAgentRuntime:
         model_profile: ModelProfile | None = None,
     ) -> AsyncIterator[dict[str, Any]]:
         workspace = (
-            self.workspace_root if self.isolated_workspace else self.workspace_root / str(run.id)
+            self.workspace_root if self.isolated_workspace else self.workspace_root /
+            str(run.id)
         )
         workspace.mkdir(parents=True, exist_ok=True)
         timeout = httpx.Timeout(connect=10.0, read=None, write=30.0, pool=30.0)
@@ -141,7 +144,8 @@ class PyAgentRuntime:
             ) as response:
                 if response.status_code >= 400:
                     body = (await response.aread()).decode("utf-8", errors="replace")
-                    raise RuntimeError(f"PyAgent returned {response.status_code}: {body[:2000]}")
+                    raise RuntimeError(
+                        f"PyAgent returned {response.status_code}: {body[:2000]}")
                 data_lines: list[str] = []
                 async for line in response.aiter_lines():
                     if line == "":

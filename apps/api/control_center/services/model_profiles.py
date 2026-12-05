@@ -99,7 +99,8 @@ def pyagent_profile_payload(profile: ModelProfile) -> dict[str, Any]:
     if profile.base_url:
         payload["base_url"] = profile.base_url
     payload["api_key"] = (
-        decrypt_secret(profile.api_key_ciphertext) if profile.api_key_ciphertext else None
+        decrypt_secret(
+            profile.api_key_ciphertext) if profile.api_key_ciphertext else None
     )
     return payload
 
@@ -192,7 +193,8 @@ async def discover_profile_models(
                 )
             )
         payload = response.json()
-    models = payload.get("models", payload if isinstance(payload, list) else [])
+    models = payload.get(
+        "models", payload if isinstance(payload, list) else [])
     names: list[str] = []
     for item in models:
         if isinstance(item, str):

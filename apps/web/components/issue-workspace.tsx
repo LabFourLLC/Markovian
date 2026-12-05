@@ -28,6 +28,7 @@ import {
   updateArtifact,
 } from "@/lib/api";
 import { Markdown } from "./markdown";
+import { PullRequestPanel } from "./pull-request-panel";
 import { Sidebar } from "./sidebar";
 
 const terminal = new Set(["succeeded", "failed", "cancelled", "timed_out"]);
@@ -152,7 +153,7 @@ export function IssueWorkspace({
   ) ?? [];
   const selectedPlan =
     plans.find((artifact) => artifact.id === selectedPlanId) ?? plans[0] ?? null;
-  const pullRequest = artifacts.data?.find(
+  const legacyPullRequest = artifacts.data?.find(
     (artifact) => artifact.kind === "pull_request",
   );
   const patch = artifacts.data?.find((artifact) => artifact.kind === "patch");
@@ -363,25 +364,11 @@ export function IssueWorkspace({
                   <pre>{assistantText}</pre>
                 </details>
               ) : null}
-              {pullRequest ? (
-                <div className="pr-card">
-                  <div>
-                    <p className="eyebrow">Draft pull request</p>
-                    <strong>{pullRequest.name}</strong>
-                    <small>
-                      Branch: {String(pullRequest.artifact_metadata.branch ?? "")} → {String(pullRequest.artifact_metadata.base ?? "")}
-                    </small>
-                  </div>
-                  <a
-                    className="button primary"
-                    href={pullRequest.uri}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    View PR
-                  </a>
-                </div>
-              ) : null}
+              <PullRequestPanel
+                issueId={issueId}
+                legacyPullRequest={legacyPullRequest ?? null}
+                onRunSelected={setRunId}
+              />
               {patch ? (
                 <details className="agent-output">
                   <summary>Execution diff</summary>
@@ -445,6 +432,9 @@ export function IssueWorkspace({
                   <small>{run.data.mode} run</small>
                 </div>
                 {run.data.error ? <p className="error-text">{run.data.error}</p> : null}
+                <Link className="text-button" href={`/runs/${run.data.id}`}>
+                  Open in Run Center
+                </Link>
               </section>
             ) : null}
 

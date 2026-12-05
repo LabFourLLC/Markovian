@@ -38,12 +38,16 @@ def upgrade() -> None:
     op.create_index(
         op.f("ix_auth_sessions_token_hash"), "auth_sessions", ["token_hash"], unique=True
     )
-    op.create_index(op.f("ix_auth_sessions_user_id"), "auth_sessions", ["user_id"], unique=False)
-    op.add_column("users", sa.Column("password_hash", sa.String(length=500), nullable=True))
-    op.add_column("users", sa.Column("oidc_subject", sa.String(length=500), nullable=True))
+    op.create_index(op.f("ix_auth_sessions_user_id"),
+                    "auth_sessions", ["user_id"], unique=False)
+    op.add_column("users", sa.Column("password_hash",
+                  sa.String(length=500), nullable=True))
+    op.add_column("users", sa.Column("oidc_subject",
+                  sa.String(length=500), nullable=True))
     op.add_column(
         "users",
-        sa.Column("is_active", sa.Boolean(), nullable=False, server_default=sa.true()),
+        sa.Column("is_active", sa.Boolean(),
+                  nullable=False, server_default=sa.true()),
     )
     op.add_column(
         "users",
@@ -54,9 +58,12 @@ def upgrade() -> None:
             server_default="0",
         ),
     )
-    op.add_column("users", sa.Column("locked_until", sa.DateTime(timezone=True), nullable=True))
-    op.add_column("users", sa.Column("last_login_at", sa.DateTime(timezone=True), nullable=True))
-    op.create_unique_constraint("uq_users_oidc_subject", "users", ["oidc_subject"])
+    op.add_column("users", sa.Column("locked_until",
+                  sa.DateTime(timezone=True), nullable=True))
+    op.add_column("users", sa.Column("last_login_at",
+                  sa.DateTime(timezone=True), nullable=True))
+    op.create_unique_constraint(
+        "uq_users_oidc_subject", "users", ["oidc_subject"])
     # ### end Alembic commands ###
 
 
@@ -70,7 +77,9 @@ def downgrade() -> None:
     op.drop_column("users", "oidc_subject")
     op.drop_column("users", "password_hash")
     op.drop_index(op.f("ix_auth_sessions_user_id"), table_name="auth_sessions")
-    op.drop_index(op.f("ix_auth_sessions_token_hash"), table_name="auth_sessions")
-    op.drop_index(op.f("ix_auth_sessions_expires_at"), table_name="auth_sessions")
+    op.drop_index(op.f("ix_auth_sessions_token_hash"),
+                  table_name="auth_sessions")
+    op.drop_index(op.f("ix_auth_sessions_expires_at"),
+                  table_name="auth_sessions")
     op.drop_table("auth_sessions")
     # ### end Alembic commands ###

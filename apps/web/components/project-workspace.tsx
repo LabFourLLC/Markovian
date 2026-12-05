@@ -16,6 +16,7 @@ import {
   Bot,
   CheckCircle2,
   Circle,
+  GitPullRequest,
   Plus,
   Target,
   Trash2,
@@ -31,6 +32,7 @@ import {
   updateIssue,
   type Board,
   type Issue,
+  type IssuePullRequestSummary,
   type WorkflowState,
 } from "@/lib/api";
 import { Modal } from "./modal";
@@ -41,10 +43,12 @@ import { Sidebar } from "./sidebar";
 function IssueCard({
   issue,
   projectKey,
+  pullRequest,
   onDelete,
 }: {
   issue: Issue;
   projectKey: string;
+  pullRequest?: IssuePullRequestSummary;
   onDelete: (issue: Issue) => void;
 }) {
   const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({
@@ -72,6 +76,14 @@ function IssueCard({
       {issue.description ? <p>{issue.description}</p> : null}
       <footer>
         <span className={`priority-dot ${issue.priority}`} />
+        {pullRequest ? (
+          <span
+            className={`board-pr ${pullRequest.checks_status}`}
+            title={`PR #${pullRequest.number}: ${pullRequest.checks_status}, ${pullRequest.review_status}`}
+          >
+            <GitPullRequest size={11} /> #{pullRequest.number}
+          </span>
+        ) : null}
         {issue.estimate !== null ? <small>{issue.estimate} pt</small> : <small>No estimate</small>}
         <Link
           className="issue-open"
@@ -102,12 +114,14 @@ function BoardColumn({
   state,
   issues,
   projectKey,
+  pullRequests,
   onAdd,
   onDeleteIssue,
 }: {
   state: WorkflowState;
   issues: Issue[];
   projectKey: string;
+  pullRequests: IssuePullRequestSummary[];
   onAdd: () => void;
   onDeleteIssue: (issue: Issue) => void;
 }) {
@@ -129,6 +143,7 @@ function BoardColumn({
           <IssueCard
             issue={issue}
             projectKey={projectKey}
+            pullRequest={pullRequests.find((pullRequest) => pullRequest.issue_id === issue.id)}
             onDelete={onDeleteIssue}
             key={issue.id}
           />
@@ -288,6 +303,7 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
                 state={state}
                 projectKey={project.key}
                 issues={issues.filter((issue) => issue.state_id === state.id)}
+                pullRequests={board.data.pull_requests ?? []}
                 onAdd={() => setIssueState(state.id)}
                 onDeleteIssue={setDeletingIssue}
               />

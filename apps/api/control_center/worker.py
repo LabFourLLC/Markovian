@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 import uuid
 from datetime import UTC, datetime
@@ -16,11 +17,13 @@ from control_center.models import (
     AgentDefinition,
     AgentRun,
     Artifact,
+    ExternalPullRequest,
     Issue,
     ModelProfile,
     Proposal,
     RunEvent,
     ToolInvocation,
+    WebhookDelivery,
 )
 from control_center.services.capabilities import (
     issue_run_capability,
@@ -31,6 +34,13 @@ from control_center.services.context import build_run_prompt
 from control_center.services.executor_client import get_executor_client
 from control_center.services.git_providers import get_git_connector
 from control_center.services.model_profiles import explain_provider_error
+from control_center.services.pull_requests import (
+    apply_pull_request_payload,
+    process_webhook_delivery,
+    pull_request_ids_due_for_sync,
+    sync_pull_request,
+    upsert_pull_request,
+)
 from control_center.services.resources import get_linked_repository
 
 logger = logging.getLogger(__name__)
@@ -100,6 +110,38 @@ class RunWorker:
                     )
                 )
 
+            if run.status == "cancelled" or run.cancel_requested_at is not None:
+                return
+            if run.mode in {"execute", "revise"}:
+                plan = (
+                    await session.get(Artifact, run.source_artifact_id)
+                    if run.source_artifact_id is not None
+                    else None
+                )
+                if plan is None or plan.approval_status != "approved":
+                    await session.rollback()
+                    await self._fail_run(run_id, "The source implementation plan is not approved")
+                    return
+                current_hash = hashlib.sha256(
+                    plan.content.encode("utf-8")).hexdigest()
+                if run.plan_content_hash and current_hash != run.plan_content_hash:
+                    await session.rollback()
+                    await self._fail_run(
+                        run_id,
+                        "The approved implementation plan changed after this run was authorized",
+                    )
+                    return
+                if run.plan_snapshot and plan.content != run.plan_snapshot:
+                    await session.rollback()
+                    await self._fail_run(
+                        run_id,
+                        "The approved implementation plan no longer matches its execution snapshot",
+                    )
+                    return
+                if not run.plan_snapshot:
+                    run.plan_snapshot = plan.content
+                    run.plan_content_hash = current_hash
+
             try:
                 prompt, context = await build_run_prompt(session, run, definition)
                 capability_token = await issue_run_capability(session, run, definition)
@@ -109,7 +151,15 @@ class RunWorker:
                 return
             run.context = context
             run.status = "running"
-            sequence = 0
+            sequence = int(
+                await session.scalar(
+                    select(RunEvent.sequence)
+                    .where(RunEvent.run_id == run.id)
+                    .order_by(RunEvent.sequence.desc())
+                    .limit(1)
+                )
+                or 0
+            )
             runtime = self.runtime
             executor = get_executor_client()
             executor_run = None
@@ -140,13 +190,15 @@ class RunWorker:
                                 + resource.url.removeprefix("https://")
                                 + ".git"
                             )
-                        clone_branch = resource.resource_metadata.get("default_branch")
+                        clone_branch = resource.resource_metadata.get(
+                            "default_branch")
                         workspace_root = Path("/work/repo")
                     elif definition.slug in {"software-engineer", "code-reviewer"}:
-                        raise RuntimeError("This agent requires a linked repository")
+                        raise RuntimeError(
+                            "This agent requires a linked repository")
                     branch = (
                         str(run.tool_scope.get("branch"))
-                        if run.mode == "execute" and run.tool_scope.get("branch")
+                        if run.mode in {"execute", "revise"} and run.tool_scope.get("branch")
                         else None
                     )
                     executor_run = await executor.start_run(
@@ -154,8 +206,10 @@ class RunWorker:
                         capability_token,
                         repository_url=repository_url,
                         clone_token=clone_token,
-                        clone_branch=str(clone_branch) if clone_branch else None,
+                        clone_branch=str(
+                            clone_branch) if clone_branch else None,
                         branch=branch,
+                        resume_branch=run.mode == "revise",
                     )
                     await executor.wait_until_ready(executor_run.base_url)
                     runtime = PyAgentRuntime(
@@ -167,6 +221,10 @@ class RunWorker:
                 except Exception as exc:
                     if executor_run is not None:
                         await executor.stop_run(run.id)
+                    # The outer session has an uncommitted status update. Roll
+                    # it back before using a separate session to record failure;
+                    # otherwise the failure update waits on our own row lock.
+                    await session.rollback()
                     await self._fail_run(run_id, f"Executor startup failed: {exc}")
                     return
 
@@ -198,7 +256,7 @@ class RunWorker:
                         model_profile=model_profile,
                     ):
                         await session.refresh(run)
-                        if run.status == "cancelled":
+                        if run.status == "cancelled" or run.cancel_requested_at is not None:
                             return
 
                         event_type = str(event.get("type", "runtime.event"))
@@ -236,7 +294,8 @@ class RunWorker:
                                     name="Implementation plan",
                                     uri="",
                                     content=response,
-                                    artifact_metadata={"agent": definition.slug},
+                                    artifact_metadata={
+                                        "agent": definition.slug},
                                 )
                                 session.add(artifact)
                                 await session.flush()
@@ -250,10 +309,12 @@ class RunWorker:
                                 )
                             if definition.slug == "project-planner":
                                 proposal = await session.scalar(
-                                    select(Proposal).where(Proposal.run_id == run.id)
+                                    select(Proposal).where(
+                                        Proposal.run_id == run.id)
                                 )
                                 if proposal is None:
-                                    summary, operations = parse_agent_plan(response)
+                                    summary, operations = parse_agent_plan(
+                                        response)
                                     proposal = Proposal(
                                         workspace_id=run.workspace_id,
                                         run_id=run.id,
@@ -275,7 +336,7 @@ class RunWorker:
                                     },
                                 )
                             if (
-                                run.mode == "execute"
+                                run.mode in {"execute", "revise"}
                                 and executor is not None
                                 and executor_run is not None
                             ):
@@ -294,7 +355,8 @@ class RunWorker:
                             await emit("run.completed", {"status": "succeeded"})
                             terminal = True
                         elif event_type == "error":
-                            raise RuntimeError(str(event.get("message", "PyAgent run failed")))
+                            raise RuntimeError(
+                                str(event.get("message", "PyAgent run failed")))
                         else:
                             await emit(f"runtime.{event_type}", dict(event))
                         await session.commit()
@@ -303,11 +365,13 @@ class RunWorker:
                     await session.refresh(run)
                     if run.status == "cancelled":
                         return
-                    raise RuntimeError("Agent runtime ended without a terminal event")
+                    raise RuntimeError(
+                        "Agent runtime ended without a terminal event")
             except TimeoutError:
                 await session.rollback()
                 await self._fail_run(run_id, "Agent run timed out", timed_out=True)
             except asyncio.CancelledError:
+                await session.rollback()
                 await self._fail_run(run_id, "Worker stopped", cancelled=True)
                 raise
             except Exception as exc:
@@ -319,7 +383,8 @@ class RunWorker:
                     try:
                         await executor.stop_run(run_id)
                     except Exception as exc:
-                        logger.warning("Failed to stop executor for %s: %s", run_id, exc)
+                        logger.warning(
+                            "Failed to stop executor for %s: %s", run_id, exc)
 
     async def _finalize_execution(
         self,
@@ -333,18 +398,28 @@ class RunWorker:
         emit,
     ) -> None:
         if linked is None or clone_token is None:
-            raise RuntimeError("Execution requires a linked repository and credential")
+            raise RuntimeError(
+                "Execution requires a linked repository and credential")
         branch = str(run.tool_scope.get("branch") or "")
         if not branch:
             raise RuntimeError("Execution branch is missing")
         resource, connection = linked
+        if run.pull_request_id is not None:
+            await self._validate_pull_request_target(
+                session=session,
+                run=run,
+                resource=resource,
+                connection=connection,
+                branch=branch,
+            )
 
         artifacts = await executor.collect_artifacts(
             run.id,
             base_branch=base_branch,
         )
         if not artifacts.get("has_changes"):
-            raise RuntimeError("Execution completed without producing any changes")
+            raise RuntimeError(
+                "Execution completed without producing any changes")
         push_token = await get_git_connector(connection.provider).get_access_token(connection)
         await executor.push_branch(run.id, token=push_token, branch=branch)
 
@@ -353,21 +428,24 @@ class RunWorker:
         body = (
             f"Implemented from approved plan `{run.source_artifact_id}`.\n\n"
             f"{run.response[:5000]}\n\n"
-            "---\nDraft PR created by Control Center after an approved agent run."
+            "---\n"
+            + (
+                "Updated by Control Center after an approved feedback-continuation run."
+                if run.mode == "revise"
+                else "Draft PR created by Control Center after an approved agent run."
+            )
         )
-        connector = get_git_connector(connection.provider)
-        pr = await connector.request(
-            connection,
-            "POST",
-            f"/repos/{resource.name}/pulls",
-            json={
-                "title": title,
-                "head": branch,
-                "base": base_branch,
-                "body": body,
-                "draft": True,
-            },
+        pr, created_pr = await self._ensure_pull_request(
+            session=session,
+            run=run,
+            resource=resource,
+            connection=connection,
+            branch=branch,
+            base_branch=base_branch,
+            title=title,
+            body=body,
         )
+        run.pull_request_id = pr.id
 
         patch_artifact = None
         if artifacts.get("diff"):
@@ -381,21 +459,38 @@ class RunWorker:
                 artifact_metadata={"branch": branch},
             )
             session.add(patch_artifact)
-        pr_artifact = Artifact(
-            workspace_id=run.workspace_id,
-            run_id=run.id,
-            issue_id=run.issue_id,
-            kind="pull_request",
-            name=f"Draft PR: {title}",
-            uri=str(pr.get("html_url", "")),
-            content=body,
-            artifact_metadata={
-                "number": pr.get("number"),
+        pr_artifact = await session.scalar(
+            select(Artifact).where(
+                Artifact.workspace_id == run.workspace_id,
+                Artifact.issue_id == run.issue_id,
+                Artifact.kind == "pull_request",
+                Artifact.uri == pr.url,
+            )
+        )
+        if pr_artifact is None:
+            pr_artifact = Artifact(
+                workspace_id=run.workspace_id,
+                run_id=run.id,
+                issue_id=run.issue_id,
+                kind="pull_request",
+                name=f"Draft PR: {title}",
+                uri=pr.url,
+                content=body,
+                artifact_metadata={
+                    "number": pr.number,
+                    "branch": branch,
+                    "base": base_branch,
+                    "url": pr.url,
+                },
+            )
+            session.add(pr_artifact)
+        else:
+            pr_artifact.artifact_metadata = {
+                **pr_artifact.artifact_metadata,
                 "branch": branch,
                 "base": base_branch,
-                "url": pr.get("html_url"),
-            },
-        )
+                "url": pr.url,
+            }
         summary_artifact = Artifact(
             workspace_id=run.workspace_id,
             run_id=run.id,
@@ -411,11 +506,14 @@ class RunWorker:
             ToolInvocation(
                 workspace_id=run.workspace_id,
                 run_id=run.id,
-                tool_name="github.open_pull_request",
-                arguments={"title": title, "head": branch, "base": base_branch},
+                tool_name=(
+                    "github.open_pull_request" if created_pr else "github.update_pull_request"
+                ),
+                arguments={"title": title,
+                           "head": branch, "base": base_branch},
                 status="succeeded",
-                result={"number": pr.get("number"), "url": pr.get("html_url")},
-                external_ref=str(pr.get("html_url", "")),
+                result={"number": pr.number, "url": pr.url},
+                external_ref=pr.url,
                 completed_at=datetime.now(UTC),
             )
         )
@@ -446,6 +544,128 @@ class RunWorker:
                 "name": summary_artifact.name,
             },
         )
+        await emit(
+            "pull_request.updated",
+            {
+                "pull_request_id": str(pr.id),
+                "number": pr.number,
+                "url": pr.url,
+                "created": created_pr,
+            },
+        )
+
+    async def _validate_pull_request_target(
+        self,
+        *,
+        session,
+        run: AgentRun,
+        resource,
+        connection,
+        branch: str,
+    ) -> None:
+        tracked = await session.get(ExternalPullRequest, run.pull_request_id)
+        if tracked is None:
+            raise RuntimeError(
+                "The continuation pull request no longer exists")
+        if tracked.head_branch != branch:
+            raise RuntimeError(
+                "Continuation branch does not match the tracked pull request")
+        connector = get_git_connector(connection.provider)
+        payload = await connector.request(
+            connection,
+            "GET",
+            f"/repos/{resource.name}/pulls/{tracked.number}",
+        )
+        apply_pull_request_payload(tracked, payload)
+        if tracked.state != "open" or tracked.merged:
+            raise RuntimeError("The pull request is no longer open")
+        await session.flush()
+
+    async def _ensure_pull_request(
+        self,
+        *,
+        session,
+        run: AgentRun,
+        resource,
+        connection,
+        branch: str,
+        base_branch: str,
+        title: str,
+        body: str,
+    ) -> tuple[ExternalPullRequest, bool]:
+        connector = get_git_connector(connection.provider)
+        if run.pull_request_id is not None:
+            tracked = await session.get(ExternalPullRequest, run.pull_request_id)
+            if tracked is None:
+                raise RuntimeError(
+                    "The continuation pull request no longer exists")
+            if tracked.head_branch != branch:
+                raise RuntimeError(
+                    "Continuation branch does not match the tracked pull request")
+            if tracked.state != "open" or tracked.merged:
+                raise RuntimeError("The pull request is no longer open")
+            payload = await connector.request(
+                connection,
+                "GET",
+                f"/repos/{resource.name}/pulls/{tracked.number}",
+            )
+            apply_pull_request_payload(tracked, payload)
+            return tracked, False
+
+        existing = await session.scalar(
+            select(ExternalPullRequest).where(
+                ExternalPullRequest.repository_id == resource.id,
+                ExternalPullRequest.head_branch == branch,
+                ExternalPullRequest.state == "open",
+            )
+        )
+        if existing is not None:
+            if existing.issue_id is None:
+                existing.issue_id = run.issue_id
+            if existing.project_id is None:
+                existing.project_id = run.project_id
+            if existing.run_id is None:
+                existing.run_id = run.id
+            run.pull_request_id = existing.id
+            return existing, False
+
+        owner = resource.name.split("/", 1)[0]
+        candidates = await connector.request(
+            connection,
+            "GET",
+            f"/repos/{resource.name}/pulls",
+            params={
+                "state": "open",
+                "head": f"{owner}:{branch}",
+                "base": base_branch,
+            },
+        )
+        created = False
+        if candidates:
+            payload = candidates[0]
+        else:
+            payload = await connector.request(
+                connection,
+                "POST",
+                f"/repos/{resource.name}/pulls",
+                json={
+                    "title": title,
+                    "head": branch,
+                    "base": base_branch,
+                    "body": body,
+                    "draft": True,
+                },
+            )
+            created = True
+        tracked = await upsert_pull_request(
+            session,
+            connection=connection,
+            repository=resource,
+            payload=payload,
+            issue_id=run.issue_id,
+            run_id=run.id,
+        )
+        return tracked, created
 
     async def _fail_run(
         self,
@@ -480,6 +700,65 @@ class RunWorker:
             )
             await session.commit()
 
+    async def process_pending_webhooks(self, *, limit: int = 20) -> int:
+        async with self.session_factory() as session:
+            delivery_ids = list(
+                (
+                    await session.scalars(
+                        select(WebhookDelivery.id)
+                        .where(
+                            WebhookDelivery.status.in_(["received", "failed"]),
+                            WebhookDelivery.processing_attempts < 5,
+                        )
+                        .order_by(WebhookDelivery.received_at)
+                        .limit(limit)
+                    )
+                ).all()
+            )
+        processed = 0
+        for delivery_id in delivery_ids:
+            async with self.session_factory() as session:
+                delivery = await session.get(WebhookDelivery, delivery_id)
+                if delivery is None:
+                    continue
+                delivery.processing_attempts += 1
+                attempt = delivery.processing_attempts
+                try:
+                    await process_webhook_delivery(session, delivery)
+                    await session.commit()
+                    processed += 1
+                except Exception as exc:
+                    await session.rollback()
+                    failed = await session.get(WebhookDelivery, delivery_id)
+                    if failed is not None:
+                        failed.status = "failed"
+                        failed.processing_attempts = attempt
+                        failed.processing_error = str(exc)[:4000]
+                        await session.commit()
+                    logger.warning(
+                        "Webhook delivery %s failed: %s", delivery_id, exc)
+        return processed
+
+    async def reconcile_pull_requests(self, *, limit: int = 10) -> int:
+        async with self.session_factory() as session:
+            pull_request_ids = await pull_request_ids_due_for_sync(session, limit=limit)
+        reconciled = 0
+        for pull_request_id in pull_request_ids:
+            async with self.session_factory() as session:
+                pull_request = await session.get(ExternalPullRequest, pull_request_id)
+                if pull_request is None:
+                    continue
+                try:
+                    await sync_pull_request(session, pull_request)
+                    await session.commit()
+                    reconciled += 1
+                except Exception as exc:
+                    await session.rollback()
+                    logger.warning(
+                        "Pull-request reconciliation %s failed: %s", pull_request_id, exc
+                    )
+        return reconciled
+
     async def recover_interrupted_runs(self) -> None:
         """Fail runs left active by a previous worker process.
 
@@ -488,7 +767,8 @@ class RunWorker:
         """
         async with self.session_factory() as session, session.begin():
             result = await session.scalars(
-                select(AgentRun).where(AgentRun.status.in_(["preparing", "running"]))
+                select(AgentRun).where(
+                    AgentRun.status.in_(["preparing", "running"]))
             )
             interrupted = list(result.all())
             for run in interrupted:
@@ -512,21 +792,38 @@ class RunWorker:
                     )
                 )
             if interrupted:
-                logger.warning("Recovered %d interrupted agent runs", len(interrupted))
+                logger.warning(
+                    "Recovered %d interrupted agent runs", len(interrupted))
 
     async def run_forever(self) -> None:
-        logger.info("Agent worker started with runtime=%s", type(self.runtime).__name__)
+        logger.info("Agent worker started with runtime=%s",
+                    type(self.runtime).__name__)
         await self.recover_interrupted_runs()
+        loop = asyncio.get_running_loop()
+        next_reconcile = 0.0
         while True:
             run_id = await self.claim_next_run()
-            if run_id is None:
-                await asyncio.sleep(1.0)
+            if run_id is not None:
+                try:
+                    await self.execute(run_id)
+                except Exception as exc:
+                    # execute() owns a session that is closed during unwinding.
+                    # Record failures here so setup errors cannot strand a run
+                    # or terminate the worker loop.
+                    logger.exception(
+                        "Unhandled error executing run %s", run_id)
+                    await self._fail_run(run_id, f"Worker execution failed: {exc}")
                 continue
-            await self.execute(run_id)
+            await self.process_pending_webhooks()
+            if loop.time() >= next_reconcile:
+                await self.reconcile_pull_requests()
+                next_reconcile = loop.time() + 60
+            await asyncio.sleep(1.0)
 
 
 async def main() -> None:
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    logging.basicConfig(level=logging.INFO,
+                        format="%(asctime)s %(levelname)s %(message)s")
     worker = RunWorker()
     await worker.run_forever()
 

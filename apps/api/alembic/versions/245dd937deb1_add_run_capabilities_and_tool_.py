@@ -65,11 +65,13 @@ def upgrade() -> None:
     )
     op.add_column(
         "agent_runs",
-        sa.Column("capability_token_hash", sa.String(length=64), nullable=True),
+        sa.Column("capability_token_hash",
+                  sa.String(length=64), nullable=True),
     )
     op.add_column(
         "agent_runs",
-        sa.Column("capability_expires_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("capability_expires_at", sa.DateTime(
+            timezone=True), nullable=True),
     )
     op.add_column(
         "agent_runs",
@@ -89,11 +91,15 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.drop_index(op.f("ix_agent_runs_capability_token_hash"), table_name="agent_runs")
+    op.drop_index(op.f("ix_agent_runs_capability_token_hash"),
+                  table_name="agent_runs")
     op.drop_column("agent_runs", "tool_scope")
     op.drop_column("agent_runs", "capability_expires_at")
     op.drop_column("agent_runs", "capability_token_hash")
-    op.drop_index(op.f("ix_tool_invocations_workspace_id"), table_name="tool_invocations")
-    op.drop_index(op.f("ix_tool_invocations_tool_name"), table_name="tool_invocations")
-    op.drop_index(op.f("ix_tool_invocations_run_id"), table_name="tool_invocations")
+    op.drop_index(op.f("ix_tool_invocations_workspace_id"),
+                  table_name="tool_invocations")
+    op.drop_index(op.f("ix_tool_invocations_tool_name"),
+                  table_name="tool_invocations")
+    op.drop_index(op.f("ix_tool_invocations_run_id"),
+                  table_name="tool_invocations")
     op.drop_table("tool_invocations")

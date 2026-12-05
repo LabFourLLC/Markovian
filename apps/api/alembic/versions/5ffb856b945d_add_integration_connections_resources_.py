@@ -35,7 +35,8 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(
             ["connection_id"], ["integration_connections.id"], ondelete="CASCADE"
         ),
-        sa.ForeignKeyConstraint(["workspace_id"], ["workspaces.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(
+            ["workspace_id"], ["workspaces.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("connection_id", "resource_type", "external_id"),
     )
@@ -66,7 +67,8 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(
             ["connection_id"], ["integration_connections.id"], ondelete="SET NULL"
         ),
-        sa.ForeignKeyConstraint(["workspace_id"], ["workspaces.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(
+            ["workspace_id"], ["workspaces.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("provider", "delivery_id"),
     )
@@ -89,8 +91,10 @@ def upgrade() -> None:
         sa.Column("resource_id", sa.Uuid(), nullable=False),
         sa.Column("role", sa.String(length=50), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
-        sa.ForeignKeyConstraint(["project_id"], ["projects.id"], ondelete="CASCADE"),
-        sa.ForeignKeyConstraint(["resource_id"], ["external_resources.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(
+            ["project_id"], ["projects.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(
+            ["resource_id"], ["external_resources.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("project_id", "resource_id"),
     )
@@ -107,7 +111,8 @@ def upgrade() -> None:
         unique=False,
     )
     op.add_column(
-        "integration_connections", sa.Column("secret_ciphertext", sa.Text(), nullable=True)
+        "integration_connections", sa.Column(
+            "secret_ciphertext", sa.Text(), nullable=True)
     )
     # ### end Alembic commands ###
 
@@ -118,12 +123,17 @@ def downgrade() -> None:
     op.drop_index(
         op.f("ix_project_resource_links_resource_id"), table_name="project_resource_links"
     )
-    op.drop_index(op.f("ix_project_resource_links_project_id"), table_name="project_resource_links")
+    op.drop_index(op.f("ix_project_resource_links_project_id"),
+                  table_name="project_resource_links")
     op.drop_table("project_resource_links")
-    op.drop_index(op.f("ix_webhook_deliveries_workspace_id"), table_name="webhook_deliveries")
-    op.drop_index(op.f("ix_webhook_deliveries_connection_id"), table_name="webhook_deliveries")
+    op.drop_index(op.f("ix_webhook_deliveries_workspace_id"),
+                  table_name="webhook_deliveries")
+    op.drop_index(op.f("ix_webhook_deliveries_connection_id"),
+                  table_name="webhook_deliveries")
     op.drop_table("webhook_deliveries")
-    op.drop_index(op.f("ix_external_resources_workspace_id"), table_name="external_resources")
-    op.drop_index(op.f("ix_external_resources_connection_id"), table_name="external_resources")
+    op.drop_index(op.f("ix_external_resources_workspace_id"),
+                  table_name="external_resources")
+    op.drop_index(op.f("ix_external_resources_connection_id"),
+                  table_name="external_resources")
     op.drop_table("external_resources")
     # ### end Alembic commands ###

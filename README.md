@@ -2,7 +2,7 @@
 
 A private, Docker-first **project control center for software and data-science work**. It combines a Linear-style work graph with supervised agent runs, durable approvals, and isolated execution through PyAgent.
 
-> **Status:** private development preview. The software-delivery vertical slice works end to end: project planning, issue implementation planning, approved execution in an isolated container, and draft-PR creation. Hugging Face Jobs and W&B experiment execution are the next major integration.
+> **Status:** private development preview. The software-delivery vertical slice works end to end: project planning, issue implementation planning, approved execution in an isolated container, draft-PR creation, PR/check synchronization, and approval-bound review-feedback continuation on the same branch. The live GitHub loop has been verified against a disposable private repository. Hugging Face Jobs and W&B experiment execution are the next major integration.
 
 ## What works today
 
@@ -21,6 +21,9 @@ A private, Docker-first **project control center for software and data-science w
 - **Software Engineer — execution:** after plan approval, edits code and runs tests in an isolated container; the control center commits, pushes an agent branch, and opens a draft PR
 - Editable Markdown implementation plans with version selection and sanitized rendering
 - Durable runs, run events, tool invocations, proposals, approvals, and artifacts
+- PR/check state, review feedback, idempotent PR creation, and same-branch continuation runs
+- Run Center with filtering, SSE event replay, tool audit, artifacts, cancellation, and retry
+- Inbox for plan/continuation approvals, failures, PR feedback, and completed execution
 - Run-scoped MCP tool gateway with per-agent authorization and audit records
 - Deterministic fake runtime for offline development and tests
 
@@ -28,7 +31,8 @@ A private, Docker-first **project control center for software and data-science w
 
 - GitHub App manifest flow, installation, repository discovery, and project links
 - Provider-neutral Git connector boundary for GitHub Enterprise, GitLab, and Gitea
-- Optional signed GitHub webhooks; local repository sync works without public ingress
+- Optional signed GitHub webhooks with asynchronous, idempotent processing
+- Manual and periodic PR reconciliation when public webhook ingress is unavailable
 - Hugging Face Inference Providers, OpenAI, Ollama, and custom OpenAI-compatible model profiles
 - Encrypted model API keys and per-agent model assignment
 - Hugging Face organization billing through the `X-HF-Bill-To` header
@@ -215,12 +219,16 @@ MCP is the agent-facing tool protocol, not the system of integration. The applic
 3. The agent edits files and runs tests in an isolated workspace.
 4. The control center commits, pushes an agent branch, and opens a draft PR.
 5. Review the PR, diff, execution summary, and test evidence from the issue.
+6. Refresh PR/check state, select review feedback, and prepare a continuation.
+7. Approve the continuation to update the same branch and PR.
 
-The agent does not merge, push to protected branches, or hold the push credential. The executor uses a short-lived installation token for the push.
+Webhooks never start agent runs automatically. A continuation requires an explicit human approval bound to the selected feedback. The agent does not merge, push to protected branches, or hold the push credential. The executor uses a short-lived installation token for the push.
 
 ## Agent roles
 
 Definitions live in `packages/agent-definitions/*.yaml` and are validated against the tool registry at startup.
+
+Agent tool loops are **unlimited by default** (`max_iterations: -1`). The control-center run timeout, cancellation, approval policy, and isolated executor remain the outer safety bounds. Set a positive `max_iterations` value in a role definition when a finite loop limit is preferred.
 
 | Agent | State | Capabilities |
 |---|---|---|
@@ -244,7 +252,8 @@ This is a private-server development preview, not a hardened multi-tenant SaaS.
 - Repository/issue/tool content is untrusted input. Prompt injection must not be able to expand tool permissions.
 - Plan/patch content currently lives in PostgreSQL; RustFS is provisioned for larger artifact payloads and future retention policies.
 - Hugging Face Jobs and W&B execution connectors are not yet implemented.
-- PR/check synchronization and review-feedback continuation runs are not yet implemented.
+- Continue to verify GitHub behavior against a disposable repository for each deployment.
+- Existing GitHub Apps must add review event subscriptions in their app settings; installation owners may then need to approve the change.
 
 See [`docs/SECURITY.md`](docs/SECURITY.md) for the threat model and production checklist.
 
@@ -258,6 +267,13 @@ uv sync
 uv run pytest
 uv run ruff check control_center tests alembic
 uv run ruff format --check control_center tests alembic
+```
+
+An optional PostgreSQL integration test verifies `SKIP LOCKED` run claiming. Point it only at a disposable database:
+
+```bash
+TEST_DATABASE_URL=postgresql+asyncpg://postgres:postgres@127.0.0.1:55432/postgres \
+  uv run pytest tests/test_postgres_integration.py
 ```
 
 ### Frontend

@@ -71,7 +71,8 @@ Important `.env` values:
 | `RUSTFS_ACCESS_KEY` / `RUSTFS_SECRET_KEY` | Artifact-store credentials |
 | `AGENT_RUNTIME` | `pyagent` or `fake` |
 | `EXECUTOR_SHARED_SECRET` | Worker-to-executor authentication |
-| `AGENT_RUN_TIMEOUT_SECONDS` | Run timeout |
+| `AGENT_RUN_TIMEOUT_SECONDS` | Outer run timeout, including unlimited tool loops |
+| `PYAGENT_MAX_ITERATIONS` | Default PyAgent tool-loop limit; `-1` is unlimited |
 | `ISOLATED_AGENT_SLUGS` | Roles that use per-run containers |
 
 Model profiles and GitHub App credentials are stored in PostgreSQL, not `.env`.
@@ -138,7 +139,7 @@ docker compose up -d api web
 
 ### Inspect a run
 
-Use the UI or API:
+Open **Run Center → run detail** for SSE event replay, tool calls, artifacts, cancellation, and retry. Alternatively use the API:
 
 ```text
 GET /api/v1/agent-runs/{id}
@@ -170,6 +171,19 @@ PyAgent forbids `name` on profile updates. The application sends separate create
 
 Leave `PUBLIC_API_URL` blank and `GITHUB_WEBHOOKS_ENABLED=false`. The manifest uses a disabled placeholder webhook. Repository discovery and manual sync still work. Enable webhooks only when GitHub can reach the API.
 
+### Newly granted repository is not visible
+
+Repository discovery refreshes the GitHub installation token before listing repositories. If a newly granted repository is still missing:
+
+1. Confirm it is selected in the GitHub App installation's **Repository access** settings.
+2. Call the repository discovery endpoint again.
+3. Check that the installation is still active and the App has metadata read access.
+4. If an `installation_repositories` webhook arrived, the API invalidates its cached token automatically.
+
+### Executor runtime does not become ready
+
+Inspect `docker compose logs executor` and the `cc-agent-<run-id>` container before cleanup. For private repositories, clone credentials are supplied through Git's inline credential-helper configuration rather than an executable file in `/tmp`, which is mounted noexec. Continuation runs fetch the PR branch and check out `FETCH_HEAD`; failures are recorded on the run after the worker rolls back its setup transaction.
+
 ### Executor cannot access Docker
 
 The executor is the only service with the Docker socket and runs as root in the Compose file. Verify the socket mount and Docker Desktop file-sharing settings.
@@ -177,6 +191,21 @@ The executor is the only service with the Docker socket and runs as root in the 
 ### Run stuck in preparing/running
 
 Restart the worker. The single-worker recovery path marks interrupted runs failed. Multi-worker deployments require leases/heartbeats before this behavior is safe.
+
+Cancellation is durable: the API revokes the run capability, records a terminal event, and asks the executor to stop the container. Use **Run Center** to inspect the event and tool audit trail.
+
+### PR state is stale
+
+1. Open the issue and choose **Refresh** on the pull-request panel, or call `POST /api/v1/pull-requests/{id}/sync`.
+2. Check that the GitHub connection is active and the App installation can read the repository.
+3. If webhooks are enabled, inspect `webhook_deliveries` for `received`, `failed`, or `rejected` rows.
+4. The worker processes pending deliveries automatically and reconciles open PRs every 60 seconds.
+
+The worker retries failed webhook processing up to five attempts. A rejected signature is never processed. Webhook delivery never starts an agent run automatically.
+
+### Upgrade GitHub App event subscriptions
+
+New manifests subscribe to `pull_request_review` and `pull_request_review_comment` in addition to PR, check, and issue-comment events. An existing GitHub App may require an organization/account owner to approve the new event subscriptions before review feedback is delivered.
 
 ### Model profile deleted but agent still references it
 

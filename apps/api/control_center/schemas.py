@@ -125,10 +125,23 @@ class IssueRead(ORMModel):
     updated_at: datetime
 
 
+class IssuePullRequestSummary(BaseModel):
+    issue_id: uuid.UUID
+    id: uuid.UUID
+    number: int
+    url: str
+    state: str
+    is_draft: bool
+    merged: bool
+    checks_status: str
+    review_status: str
+
+
 class BoardRead(BaseModel):
     project: ProjectRead
     states: list[WorkflowStateRead]
     issues: list[IssueRead]
+    pull_requests: list[IssuePullRequestSummary] = Field(default_factory=list)
 
 
 class AgentDefinitionRead(ORMModel):
@@ -156,9 +169,11 @@ class AgentRunCreate(BaseModel):
 
 class AgentRunRead(ORMModel):
     id: uuid.UUID
+    workspace_id: uuid.UUID
     project_id: uuid.UUID | None
     issue_id: uuid.UUID | None
     agent_definition_id: uuid.UUID
+    agent_slug: str
     mode: str
     status: str
     prompt: str
@@ -166,10 +181,20 @@ class AgentRunRead(ORMModel):
     error: str | None
     pyagent_run_id: str | None
     source_artifact_id: uuid.UUID | None
+    approval_artifact_id: uuid.UUID | None
+    pull_request_id: uuid.UUID | None
+    parent_run_id: uuid.UUID | None
+    retry_of_run_id: uuid.UUID | None
+    cancel_requested_at: datetime | None
     usage: dict[str, Any]
     created_at: datetime
     started_at: datetime | None
     completed_at: datetime | None
+
+
+class AgentRunPage(BaseModel):
+    items: list[AgentRunRead]
+    next_cursor: str | None = None
 
 
 class RunEventRead(ORMModel):
@@ -224,7 +249,8 @@ class ProjectResourceLinkRead(BaseModel):
 
 
 class ModelProfileCreate(BaseModel):
-    name: str = Field(min_length=2, max_length=100, pattern=r"^[a-z][a-z0-9-]+$")
+    name: str = Field(min_length=2, max_length=100,
+                      pattern=r"^[a-z][a-z0-9-]+$")
     provider: Literal[
         "huggingface",
         "openai",
@@ -316,6 +342,94 @@ class ArtifactDecision(BaseModel):
     note: str = ""
 
 
+class ExternalPullRequestRead(ORMModel):
+    id: uuid.UUID
+    workspace_id: uuid.UUID
+    project_id: uuid.UUID | None
+    issue_id: uuid.UUID | None
+    run_id: uuid.UUID | None
+    connection_id: uuid.UUID
+    repository_id: uuid.UUID
+    provider: str
+    number: int
+    url: str
+    title: str
+    state: str
+    is_draft: bool
+    merged: bool
+    head_branch: str
+    base_branch: str
+    head_sha: str
+    review_status: str
+    checks_status: str
+    checks_summary: dict[str, Any]
+    provider_created_at: datetime | None
+    provider_updated_at: datetime | None
+    last_synced_at: datetime | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class PullRequestCheckRead(ORMModel):
+    id: uuid.UUID
+    pull_request_id: uuid.UUID
+    external_id: str
+    name: str
+    status: str
+    conclusion: str | None
+    url: str
+    started_at: datetime | None
+    completed_at: datetime | None
+    updated_at: datetime
+
+
+class PullRequestFeedbackRead(ORMModel):
+    id: uuid.UUID
+    workspace_id: uuid.UUID
+    pull_request_id: uuid.UUID
+    kind: str
+    external_id: str
+    author: str
+    body: str
+    url: str
+    path: str | None
+    line: int | None
+    state: str
+    provider_created_at: datetime | None
+    provider_updated_at: datetime | None
+    created_at: datetime
+
+
+class PullRequestContinuationCreate(BaseModel):
+    feedback_ids: list[uuid.UUID] = Field(default_factory=list, max_length=30)
+    prompt: str = Field(
+        default="Address the selected pull-request feedback.",
+        min_length=1,
+        max_length=20_000,
+    )
+
+
+class PullRequestContinuationRead(BaseModel):
+    run: AgentRunRead
+    approval_artifact: ArtifactRead
+
+
+class InboxItem(BaseModel):
+    id: str
+    kind: str
+    title: str
+    description: str
+    severity: Literal["info", "warning", "error", "success"] = "info"
+    created_at: datetime
+    project_id: uuid.UUID | None = None
+    issue_id: uuid.UUID | None = None
+    run_id: uuid.UUID | None = None
+    artifact_id: uuid.UUID | None = None
+    proposal_id: uuid.UUID | None = None
+    pull_request_id: uuid.UUID | None = None
+    action_url: str
+
+
 class ToolInvocationRead(ORMModel):
     id: uuid.UUID
     run_id: uuid.UUID
@@ -394,7 +508,8 @@ class UserCreateRequest(BaseModel):
 
 
 class UserUpdateRequest(BaseModel):
-    display_name: str | None = Field(default=None, min_length=1, max_length=200)
+    display_name: str | None = Field(
+        default=None, min_length=1, max_length=200)
     role: Literal["owner", "admin", "member"] | None = None
     is_active: bool | None = None
 

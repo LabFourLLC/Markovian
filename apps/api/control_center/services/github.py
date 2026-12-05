@@ -59,7 +59,8 @@ def manifest_payload(
     state: str,
 ) -> tuple[str, dict[str, Any]]:
     settings = get_settings()
-    callback_base = (settings.public_api_url or "http://localhost:18000").rstrip("/")
+    callback_base = (
+        settings.public_api_url or "http://localhost:18000").rstrip("/")
     webhook_url = settings.github_webhook_url
     public_api = settings.public_api_url or ""
     public_api_is_local = any(
@@ -100,6 +101,9 @@ def manifest_payload(
             "check_run",
             "issues",
             "issue_comment",
+            "pull_request_review",
+            "pull_request_review_comment",
+            "installation_repositories",
         ],
     }
     return state, manifest, bool(webhook_url)
@@ -168,6 +172,10 @@ def create_app_jwt(credentials: GitHubAppCredentials) -> str:
 _token_cache: dict[str, tuple[str, datetime]] = {}
 
 
+def invalidate_installation_token(connection_id: uuid.UUID | str) -> None:
+    _token_cache.pop(str(connection_id), None)
+
+
 async def installation_token(
     connection: IntegrationConnection,
     *,
@@ -200,7 +208,8 @@ async def installation_token(
             )
         payload = response.json()
     token = str(payload["token"])
-    expires_at = datetime.fromisoformat(str(payload["expires_at"]).replace("Z", "+00:00"))
+    expires_at = datetime.fromisoformat(
+        str(payload["expires_at"]).replace("Z", "+00:00"))
     _token_cache[cache_key] = (token, expires_at)
     return token
 
@@ -239,6 +248,9 @@ async def github_request(
 async def list_installation_repositories(
     connection: IntegrationConnection,
 ) -> list[dict[str, Any]]:
+    # Repository selection may have changed since the cached token was issued.
+    # Refresh once so newly granted repositories become visible immediately.
+    await installation_token(connection, force_refresh=True)
     repositories: list[dict[str, Any]] = []
     page = 1
     while True:

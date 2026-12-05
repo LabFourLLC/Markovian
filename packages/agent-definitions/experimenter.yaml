@@ -3,7 +3,7 @@ revision: 1
 name: Experimenter
 description: Prepares and launches approved Hugging Face Jobs and links W&B experiment evidence.
 model_profile: null
-max_iterations: 30
+max_iterations: -1
 skills: []
 is_active: false
 allowed_tools:

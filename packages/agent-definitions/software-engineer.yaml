@@ -3,7 +3,7 @@ revision: 1
 name: Software Engineer
 description: Implements approved issue plans in isolated branches and prepares tested draft pull requests.
 model_profile: null
-max_iterations: 40
+max_iterations: -1
 skills: []
 is_active: true
 allowed_tools:

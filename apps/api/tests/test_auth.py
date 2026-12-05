@@ -27,7 +27,8 @@ async def auth_client() -> AsyncIterator[AsyncClient]:
     )
     async with engine.begin() as connection:
         await connection.run_sync(Base.metadata.create_all)
-    factory = async_sessionmaker(engine, expire_on_commit=False, class_=AsyncSession)
+    factory = async_sessionmaker(
+        engine, expire_on_commit=False, class_=AsyncSession)
     async with factory() as session:
         await ensure_seed_data(session)
 
@@ -92,7 +93,8 @@ async def test_local_setup_login_logout_and_team_user(auth_client) -> None:
 
     login = await auth_client.post(
         "/api/v1/auth/login",
-        json={"email": "member@example.com", "password": "another-secure-password"},
+        json={"email": "member@example.com",
+              "password": "another-secure-password"},
     )
     assert login.status_code == 200, login.text
     assert login.json()["role"] == "member"
@@ -123,7 +125,8 @@ async def test_password_change_revokes_other_sessions(auth_client) -> None:
     await auth_client.post("/api/v1/auth/logout")
     old_login = await auth_client.post(
         "/api/v1/auth/login",
-        json={"email": "owner@example.com", "password": "original-secure-password"},
+        json={"email": "owner@example.com",
+              "password": "original-secure-password"},
     )
     assert old_login.status_code == 401
     new_login = await auth_client.post(

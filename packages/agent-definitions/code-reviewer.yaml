@@ -3,7 +3,7 @@ revision: 1
 name: Code Reviewer
 description: Read-only review of requirements, diffs, tests, and experiment evidence.
 model_profile: null
-max_iterations: 16
+max_iterations: -1
 skills: []
 is_active: false
 allowed_tools:

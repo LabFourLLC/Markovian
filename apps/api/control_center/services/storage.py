@@ -21,7 +21,8 @@ def get_s3_client() -> Any:
         aws_access_key_id=settings.s3_access_key,
         aws_secret_access_key=settings.s3_secret_key,
         use_ssl=settings.s3_use_ssl,
-        config=Config(s3={"addressing_style": "path"}, signature_version="s3v4"),
+        config=Config(s3={"addressing_style": "path"},
+                      signature_version="s3v4"),
     )
 
 

@@ -1,4 +1,9 @@
 from __future__ import annotations
+from control_center.services.tenancy import ensure_seed_data
+from control_center.models import Base
+from control_center.main import app
+from control_center.db import get_session
+from control_center.config import get_settings
 
 import os
 from collections.abc import AsyncIterator
@@ -11,18 +16,13 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from sqlalchemy.pool import StaticPool
 
 ROOT = Path(__file__).resolve().parents[3]
-os.environ["AGENT_DEFINITIONS_DIR"] = str(ROOT / "packages" / "agent-definitions")
+os.environ["AGENT_DEFINITIONS_DIR"] = str(
+    ROOT / "packages" / "agent-definitions")
 os.environ["AGENT_RUNTIME"] = "fake"
 os.environ["AUTH_MODE"] = "development"
 
-from control_center.config import get_settings
 
 get_settings.cache_clear()
-
-from control_center.db import get_session
-from control_center.main import app
-from control_center.models import Base
-from control_center.services.tenancy import ensure_seed_data
 
 
 @pytest_asyncio.fixture
@@ -34,7 +34,8 @@ async def session_factory():
     )
     async with engine.begin() as connection:
         await connection.run_sync(Base.metadata.create_all)
-    factory = async_sessionmaker(engine, expire_on_commit=False, class_=AsyncSession)
+    factory = async_sessionmaker(
+        engine, expire_on_commit=False, class_=AsyncSession)
     async with factory() as session:
         await ensure_seed_data(session)
     yield factory

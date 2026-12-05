@@ -50,7 +50,8 @@ def validate_operations(raw: list[dict]) -> list[ChangesetOperation]:
     operations = list(_operations_adapter.validate_python(raw))
     if len(operations) > 32:
         raise ValueError("A changeset can contain at most 32 operations")
-    counts = {"create_milestone": 0, "create_deliverable": 0, "create_issue": 0}
+    counts = {"create_milestone": 0,
+              "create_deliverable": 0, "create_issue": 0}
     for operation in operations:
         counts[operation.type] += 1
     if counts["create_milestone"] > 4:
@@ -119,7 +120,8 @@ async def apply_operations(
                         f"Unknown milestone_ref '{operation.milestone_ref}' in changeset"
                     )
             if operation.deliverable_ref:
-                deliverable_id = deliverable_refs.get(operation.deliverable_ref)
+                deliverable_id = deliverable_refs.get(
+                    operation.deliverable_ref)
                 if deliverable_id is None:
                     raise ValueError(
                         f"Unknown deliverable_ref '{operation.deliverable_ref}' in changeset"
@@ -156,7 +158,8 @@ def parse_agent_plan(text: str) -> tuple[str, list[ChangesetOperation]]:
         summary = str(payload.get("summary", "Agent-generated project plan"))
         operations = validate_operations(payload.get("operations", []))
     except (json.JSONDecodeError, ValidationError, AttributeError, TypeError) as exc:
-        raise ValueError(f"Planner returned an invalid changeset: {exc}") from exc
+        raise ValueError(
+            f"Planner returned an invalid changeset: {exc}") from exc
     if not operations:
         raise ValueError("Planner returned no operations")
     return summary, list(operations)

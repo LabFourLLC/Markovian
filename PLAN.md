@@ -24,9 +24,9 @@ The repository is no longer an empty scaffold. It contains a working private-ser
 | Isolated Docker executor | Done | Per-run non-root containers, resource limits, workspace/clone, cleanup/reaping |
 | Issue implementation planning | Done | Read-only repository inspection; Markdown plan artifact; editable plans |
 | Approved execution to draft PR | Done | Branch, edits/tests, commit, push, draft PR, patch/summary artifacts |
-| PR/check synchronization | Next | Webhook ingestion exists; PR state/check reconciliation and UI are not complete |
-| Review-feedback continuation | Next | Continue a run from PR comments/check failures |
-| Run Center and Inbox | Next | Runs/events exist; dedicated operational UI is not complete |
+| PR/check synchronization | Done | Webhook processing, polling fallback, issue/board UI, GitHub Actions checks, and review state verified live |
+| Review-feedback continuation | Done | Approval-bound same-branch/same-PR continuation verified against a private GitHub repository |
+| Run Center and Inbox | In progress | APIs exercised live; dedicated browser E2E coverage remains |
 | Hugging Face Jobs + W&B execution | Next | Model providers work; job/experiment connectors are not implemented |
 | Multi-worker leases/HA | Later | Single worker with startup recovery |
 | Production hardening | In progress | Security model documented; egress policy, backups, evals, and Playwright remain |
@@ -72,7 +72,7 @@ Implemented and exercised against `jacobrenn/PersonalCloud`:
 - isolated execution with diff/summary artifacts
 - backend-controlled commit/push and draft PR creation
 
-Remaining work: PR/check synchronization, review-feedback continuation, and richer evidence display.
+The implementation now includes PR/check synchronization, review-feedback continuation, and richer evidence display. Live provider verification and browser E2E coverage remain.
 
 ### Vertical slice B: data science — next
 
@@ -187,7 +187,7 @@ Plan artifacts use `draft`, `approved`, and `rejected` states. Editing a plan re
 | Code Reviewer | Disabled | Read-only repository/project/metric review |
 | Experimenter | Disabled | HF inspection/jobs and W&B reads; job submission requires approval |
 
-Permissions are defined in `packages/agent-definitions/*.yaml` and validated against the central tool registry. The runtime synchronizes definitions to PyAgent and updates stale allowlists.
+Permissions are defined in `packages/agent-definitions/*.yaml` and validated against the central tool registry. The runtime synchronizes definitions to PyAgent and updates stale allowlists. Tool-loop iterations are unlimited by default (`max_iterations: -1`); the run timeout and cancellation provide the outer bound.
 
 ### Tool policy examples
 
@@ -272,11 +272,23 @@ Done:
 - Branch creation, commit, push, and draft PR
 - Patch/summary/PR artifacts
 
-Remaining:
+Implemented in the current working tree:
 
 - PR/check state synchronization and reconciliation
-- Review-comment/check-failure continuation runs
-- Better run/PR evidence UI
+- Review-comment/check-failure continuation runs on the same branch
+- Run/PR evidence UI, Run Center, and Inbox
+
+Completed live validation:
+
+- Approved plan → isolated execution → draft PR
+- PR/check/review synchronization, including GitHub Actions checks
+- Requested-change feedback → approved continuation on the same branch and PR
+- Private-repository clone, branch resume, retry, and event sequencing
+
+Remaining validation:
+
+- Exercise signed webhook delivery through public ingress
+- Add Playwright coverage for the browser workflow
 
 ### Phase 4: Hugging Face Jobs + W&B — Next
 
@@ -304,33 +316,29 @@ Remaining:
 
 ## 10. Recommended next steps
 
-1. **PR/check synchronization and review loop**
-   - Reconcile PR state, check runs, and review comments.
-   - Add “address feedback” continuation runs on the same branch.
-   - Surface PR status on the issue and board.
+1. **Finish browser and webhook hardening**
+   - Verify signed webhook delivery through public ingress.
+   - Add Playwright coverage for planning, approval, execution, feedback, and Run Center.
+   - Exercise cancellation races, retries, and worker recovery.
 
-2. **Run Center and Inbox**
-   - Active/historical runs, live events, tool calls, artifacts, cancel/retry.
-   - Pending approvals, failed runs, and completed agent work.
-
-3. **Hugging Face Jobs + W&B vertical slice**
+2. **Hugging Face Jobs + W&B vertical slice**
    - Implement the experiment specification, approval, job submission, tracking, and result summary.
 
-4. **Hardening and evaluation**
-   - Playwright, PostgreSQL integration tests, egress controls, backups, and agent benchmarks.
+3. **Hardening and evaluation**
+   - PostgreSQL integration tests, egress controls, backups, and agent benchmarks.
 
 ## 11. Testing and evaluation
 
 Current coverage:
 
-- 17 backend tests covering work graph, auth, model profiles, integrations, tool gateway, planning, execution provenance, and recovery
+- 28 backend tests plus an optional PostgreSQL integration test covering work graph, auth, model profiles, integrations, tool gateway, planning, execution provenance, PR synchronization/continuation, Run Center operations, executor regressions, recovery, and `SKIP LOCKED` claiming
 - Frontend TypeScript checks and production builds
 - Manual Docker end-to-end verification of planning, approval, execution, and draft-PR creation
 - `npm audit` clean at the time of writing
 
 Still needed:
 
-- PostgreSQL-backed integration tests rather than SQLite-only tests
+- Broader PostgreSQL-backed integration coverage beyond the run-claiming test
 - Playwright browser tests
 - Connector contract tests against recorded provider responses
 - Sandbox escape/egress tests
@@ -374,6 +382,7 @@ Track task success, PR acceptance/rework, human interventions, time to reviewabl
 - `docs/adr/0006-run-scoped-tool-gateway-and-executor.md`
 - `docs/adr/0007-provider-connectors-and-model-profiles.md`
 - `docs/adr/0008-approved-execution-and-draft-prs.md`
+- `docs/adr/0009-pr-feedback-continuations.md`
 
 ## 15. Definition of the next milestone
 
