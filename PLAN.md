@@ -28,9 +28,9 @@ The repository is no longer an empty scaffold. It contains a working private-ser
 | Review-feedback continuation | Done | Approval-bound same-branch/same-PR continuation verified against a private GitHub repository |
 | Run Center and Inbox | Done | Browser-tested operations, SSE replay, usage/budget visibility, retry/cancel |
 | Hugging Face Jobs + W&B execution | Done | Live HF Job submitted from an agent-authored script commit; W&B metrics and result artifact verified |
-| Experiment suites | In progress | Suite approval, idempotent multi-job submission, volume provenance, comparison, and deliverable promotion implemented; multi-job live validation remains |
+| Experiment suites | In progress | Suite implementation and deterministic tests complete; gated live smoke harness added; multi-job live validation remains |
 | Multi-worker leases/HA | Later | Single worker with startup recovery |
-| Production hardening | In progress | Egress proxy, budgets, rate limits, retention, Playwright, and backup drills implemented; evals and threat review remain |
+| Production hardening | In progress | Egress/executor hardening, connector failure tests, eval harness, Playwright, and backup drills implemented; live evals and independent threat review remain |
 
 See `README.md` for operating instructions and `docs/` for API, operations, security, and ADRs.
 
@@ -313,8 +313,7 @@ Implemented and verified live:
 
 Remaining enhancements:
 
-- Live multi-job suite validation against disposable HF/W&B resources
-- Provider billing reconciliation against estimated budgets
+- Provider billing reconciliation if a supported billing source becomes available
 
 ### Phase 5: private beta hardening — In progress
 
@@ -327,13 +326,16 @@ Done:
 - API rate limits, retention jobs, and cursor pagination
 - Playwright browser tests and PostgreSQL `SKIP LOCKED` integration coverage
 - Signed-webhook ingress smoke script and backup/restore drill
+- Connector failure-path tests, credential-safe provider errors, and submission serialization
+- Executor tmpfs, multicast/NAT64 egress, and metadata-address regression coverage
+- Provider-independent agent evaluation harness with hidden acceptance tests
 - Basic audit records and recovery of interrupted runs
 
 Remaining:
 
 - Multi-worker leases/heartbeats and a shared rate limiter
-- Broader connector contract and sandbox-escape coverage
-- Agent evaluations and independent threat-model review
+- Nightly evaluations against a real agent and independent threat-model review
+- Broader PostgreSQL-backed connector contract and sandbox-escape coverage
 
 ### Phase 6: repeatable experiment suites — In progress
 
@@ -348,31 +350,34 @@ Implemented:
 - Artifact decision history with actor, timestamp, note, content hash, and spec hash across suite revisions.
 - Retry of failed cases without duplicating successful cases or exceeding the approved aggregate budget.
 - Honest cost semantics: actual provider-billed cost remains unknown until billing reconciliation exists.
+- A double-gated live smoke harness and runbook covering immutable provenance, two-case submission, idempotency, W&B reconciliation, bucket outputs, comparison, and promotion.
 
 Remaining:
 
-- Live multi-job suite validation against disposable HF and W&B resources.
-- Provider billing reconciliation.
+- Run live multi-job suite validation against disposable HF and W&B resources and record the evidence.
+- Provider billing reconciliation if a supported source becomes available; the installed HF SDK exposes no billing API.
 - Richer metric history visualization and additional connector contract coverage.
 
 ## 10. Recommended next steps
 
 1. **Validate the experiment-suite milestone**
-   - Run the browser suite workflow and a small live two-case HF Jobs/W&B sweep.
-   - Verify volume revisions, output-file indexing, retry accounting, and promoted provenance.
-   - Add provider billing reconciliation if a supported billing source is available.
+   - Run `make suite-smoke` against disposable HF/W&B resources using `docs/LIVE_SUITE_VALIDATION.md`.
+   - Verify volume revisions, output-file indexing, retry accounting, and promoted provenance; retain the JSON evidence.
+   - Add provider billing reconciliation only if a supported billing source becomes available.
 
 2. **Hardening and evaluation**
-   - Broaden connector contract and sandbox-escape coverage.
-   - Add nightly agent evaluations and complete independent threat-model review.
+   - Schedule `make eval` with a real agent command and track success, acceptance/rework, interventions, time, cost, and policy violations.
+   - Complete independent threat-model review and broaden PostgreSQL-backed connector/sandbox coverage.
    - Add multi-worker leases/heartbeats and shared rate limiting when scaling requires them.
 
 ## 11. Testing and evaluation
 
 Current coverage:
 
-- 45 backend tests plus an optional PostgreSQL integration test covering work graph, auth, model profiles, integrations, experiment connectors, suites/comparison/promotion/revisions, tool gateway, planning, execution provenance, PR synchronization/continuation, Run Center operations, executor regressions, recovery, budgets, retention, rate limits, egress policy, tenant isolation, and `SKIP LOCKED` claiming
+- 80 backend tests plus an optional PostgreSQL integration test covering work graph, auth, model profiles, integrations, experiment connectors, suites/comparison/promotion/revisions, tool gateway, planning, execution provenance, PR synchronization/continuation, Run Center operations, executor regressions, recovery, budgets, retention, rate limits, egress policy, tenant isolation, connector outages, credential redaction, and `SKIP LOCKED` claiming
 - 6 Playwright browser tests covering planning, issue execution, PR feedback continuation, experiment submission, suite comparison/promotion, Run Center, and Inbox
+- Gated live-suite smoke harness with deterministic helper tests and JSON evidence output
+- Agent evaluation harness with bug-fix, feature, and experiment-spec tasks plus hidden acceptance tests
 - Signed-webhook ingress smoke script exercised through a temporary HTTPS tunnel
 - PostgreSQL backup/restore drill with row-count verification
 - Frontend TypeScript checks and production builds
@@ -381,9 +386,9 @@ Current coverage:
 
 Still needed:
 
+- Live multi-job suite execution against disposable HF/W&B resources
+- Nightly evaluations against a real agent and an independent threat-model review
 - Broader PostgreSQL-backed integration and connector contract coverage
-- Additional sandbox escape and egress regression cases
-- Nightly agent evaluations for bug fixes, features, and experiment jobs
 
 Track task success, PR acceptance/rework, human interventions, time to reviewable result, cost per accepted result, and policy violations.
 

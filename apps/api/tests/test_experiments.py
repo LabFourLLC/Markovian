@@ -216,9 +216,7 @@ class ExperimentRuntime:
 
 
 @pytest.mark.asyncio
-async def test_experimenter_planning_creates_only_experiment_spec(
-    client, session_factory
-) -> None:
+async def test_experimenter_planning_creates_only_experiment_spec(client, session_factory) -> None:
     project, issue = await _project_issue(client, "AGEXP")
     run = (
         await client.post(
@@ -408,3 +406,175 @@ async def test_github_script_source_resolves_commit(client, session_factory, mon
     assert submitted.status_code == 201, submitted.text
     assert submitted.json()["script_commit_sha"] == "resolved-source-sha"
     assert "git checkout resolved-source-sha" in fake_hf.payload["command"][2]
+
+
+class _FailingSubmissionHF(FakeHF):
+    async def submit_job(self, payload):
+        raise RuntimeError("provider rejected hf-secret-token and wandb-secret-key")
+
+
+class _UnavailableHF(FakeHF):
+    async def get_job(self, job_id):
+        raise RuntimeError("Hugging Face is temporarily unavailable")
+
+
+class _FailingWandb:
+    async def get_run_summary(self, *, entity, project, run_id):
+        raise RuntimeError("W&B is temporarily unavailable")
+
+
+def _standalone_inline_spec(*, name: str) -> dict:
+    spec = _spec(str(uuid.uuid4()), name=name)
+    spec["source"] = {
+        "type": "inline",
+        "repository_id": None,
+        "ref": "main",
+        "script_path": "train.py",
+        "working_directory": "",
+        "command": ["python", "train.py"],
+        "script": "print('standalone')\n",
+        "commit": False,
+        "branch": None,
+        "base_branch": "main",
+        "open_pull_request": False,
+    }
+    return spec
+
+
+@pytest.mark.asyncio
+async def test_provider_submission_error_redacts_known_credentials(
+    client, session_factory, monkeypatch
+) -> None:
+    _, issue = await _project_issue(client, "RED")
+    hf_id, wandb_id = await _connections(client)
+    monkeypatch.setattr(
+        "control_center.experiments.service.hf_jobs_connector_for",
+        lambda _connection: _FailingSubmissionHF(),
+    )
+    created = (
+        await client.post(
+            "/api/v1/experiment-specs",
+            json={
+                "issue_id": issue["id"],
+                "name": "Redacted failure",
+                "spec": _standalone_inline_spec(name="Redacted failure"),
+            },
+        )
+    ).json()
+    approved = await client.post(
+        f"/api/v1/artifacts/{created['id']}/decision",
+        json={"decision": "approve", "hf_connection_id": hf_id},
+    )
+    assert approved.status_code == 200, approved.text
+
+    submitted = await client.post(
+        "/api/v1/external-jobs",
+        json={
+            "artifact_id": created["id"],
+            "hf_connection_id": hf_id,
+            "wandb_connection_id": wandb_id,
+        },
+    )
+    assert submitted.status_code == 201, submitted.text
+    job = submitted.json()
+    assert job["status"] == "ERROR"
+    assert "hf-secret-token" not in job["error"]
+    assert "wandb-secret-key" not in job["error"]
+    assert "[REDACTED]" in job["error"]
+
+
+@pytest.mark.asyncio
+async def test_wandb_outage_does_not_block_hf_result_reconciliation(
+    client, session_factory, monkeypatch
+) -> None:
+    _, issue = await _project_issue(client, "WBO")
+    hf_id, wandb_id = await _connections(client)
+    monkeypatch.setattr(
+        "control_center.experiments.service.hf_jobs_connector_for",
+        lambda _connection: FakeHF(),
+    )
+    monkeypatch.setattr(
+        "control_center.experiments.service.wandb_connector_for",
+        lambda _connection: _FailingWandb(),
+    )
+    created = (
+        await client.post(
+            "/api/v1/experiment-specs",
+            json={
+                "issue_id": issue["id"],
+                "name": "W&B outage",
+                "spec": _standalone_inline_spec(name="W&B outage"),
+            },
+        )
+    ).json()
+    await client.post(
+        f"/api/v1/artifacts/{created['id']}/decision",
+        json={"decision": "approve", "hf_connection_id": hf_id},
+    )
+    submitted = (
+        await client.post(
+            "/api/v1/external-jobs",
+            json={
+                "artifact_id": created["id"],
+                "hf_connection_id": hf_id,
+                "wandb_connection_id": wandb_id,
+            },
+        )
+    ).json()
+
+    synced = await client.post(f"/api/v1/external-jobs/{submitted['id']}/sync")
+    assert synced.status_code == 200, synced.text
+    assert synced.json()["status"] == "COMPLETED"
+    assert synced.json()["metrics"]["cpu_usage_pct"] == 12.5
+    assert "wandb" not in synced.json()["metrics"]
+
+    artifacts = (await client.get(f"/api/v1/issues/{issue['id']}/artifacts")).json()
+    result = next(item for item in artifacts if item["kind"] == "experiment_result")
+    assert "Observed resource metrics" in result["content"]
+    assert "Observed W&B summary" not in result["content"]
+
+
+@pytest.mark.asyncio
+async def test_hf_sync_outage_returns_bad_gateway_without_result_artifact(
+    client, session_factory, monkeypatch
+) -> None:
+    _, issue = await _project_issue(client, "HFO")
+    hf_id, wandb_id = await _connections(client)
+    monkeypatch.setattr(
+        "control_center.experiments.service.hf_jobs_connector_for",
+        lambda _connection: _UnavailableHF(),
+    )
+    monkeypatch.setattr(
+        "control_center.experiments.service.wandb_connector_for",
+        lambda _connection: FakeWandb(),
+    )
+    created = (
+        await client.post(
+            "/api/v1/experiment-specs",
+            json={
+                "issue_id": issue["id"],
+                "name": "HF outage",
+                "spec": _standalone_inline_spec(name="HF outage"),
+            },
+        )
+    ).json()
+    await client.post(
+        f"/api/v1/artifacts/{created['id']}/decision",
+        json={"decision": "approve", "hf_connection_id": hf_id},
+    )
+    submitted = (
+        await client.post(
+            "/api/v1/external-jobs",
+            json={
+                "artifact_id": created["id"],
+                "hf_connection_id": hf_id,
+                "wandb_connection_id": wandb_id,
+            },
+        )
+    ).json()
+
+    synced = await client.post(f"/api/v1/external-jobs/{submitted['id']}/sync")
+    assert synced.status_code == 502
+    assert "Job sync failed" in synced.json()["detail"]
+    artifacts = (await client.get(f"/api/v1/issues/{issue['id']}/artifacts")).json()
+    assert not any(item["kind"] == "experiment_result" for item in artifacts)

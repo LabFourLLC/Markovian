@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted; implemented with deterministic backend and browser coverage. Live multi-job validation remains a deployment check.
+Accepted; implemented with deterministic backend and browser coverage. A double-gated live smoke harness and runbook are available; live multi-job validation remains a deployment check.
 
 ## Context
 
@@ -14,7 +14,7 @@ A single experiment job is useful, but model and parameter selection requires ru
 - Derive each case deterministically from the shared spec. Persist case key/parameters and the exact derived spec snapshot on its `ExternalJob`.
 - Resolve GitHub script refs and model/dataset/Space volume revisions while approving the suite, before the approved JSON is stored. Submission uses those immutable revisions.
 - Mount model, dataset, and Space inputs read-only. Writable outputs must be bucket volumes and are isolated under a job-specific prefix.
-- Submit missing cases idempotently. Keep successful cases untouched and only retry terminal non-successful cases when explicitly requested. Count existing attempts plus retries against the approved aggregate budget.
+- Submit missing cases idempotently. Keep successful cases untouched and only retry terminal non-successful cases when explicitly requested. Count existing attempts plus retries against the approved aggregate budget. Serialize submission/retry transactions with row locks so concurrent requests observe existing jobs before calling the provider.
 - Compare W&B summary metrics, resource metrics, duration, and estimated costs. Determine the best completed case using the suite's configured metric direction.
 - Promote a completed result through an explicit human action. The promoted artifact identifies the suite, job/spec hash, case parameters, script commit, volume revisions, metrics, cost evidence, and the approval event for that job's suite revision; it is linked to a deliverable plus an activity event.
 - Append artifact decisions to `approval_history`, preserving actor, timestamp, note, content hash, and spec hash across later edits.
@@ -39,6 +39,7 @@ Tradeoffs:
 
 ## Security notes
 
+- A double-gated manual smoke harness exercises real HF/W&B resources and writes credential-free JSON evidence; it is never part of the default test suite.
 - Approval and submission remain separate explicit actions.
 - Volume mount paths are validated to avoid the cloned `/workspace` and sensitive system directories.
 - Repository volume inputs are forced read-only; output mode is restricted to buckets.

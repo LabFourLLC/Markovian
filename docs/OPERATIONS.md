@@ -115,6 +115,16 @@ The job record stores the spec hash, script commit SHA, HF job ID, W&B run ID, a
 
 `estimated_cost_usd` is calculated from hardware price and timeout. `actual_cost_usd` remains empty until provider billing reconciliation exists; it must not be inferred from the estimate.
 
+### Provider-backed suite acceptance
+
+Run the double-gated live smoke harness before declaring a deployment's multi-job suite path validated:
+
+```bash
+make suite-smoke
+```
+
+The harness requires explicit HF/W&B connection IDs, disposable model/bucket resources, positive budgets, and both `LIVE_SUITE_SMOKE=1` and `LIVE_SUITE_ALLOW_CHARGES=yes`. It creates two real HF Jobs and writes a JSON evidence file. Follow [`LIVE_SUITE_VALIDATION.md`](LIVE_SUITE_VALIDATION.md) for setup, manual retry-accounting checks, failure cleanup, and evidence handling.
+
 ### Job credentials and network
 
 - HF Jobs run on Hugging Face infrastructure, not inside the local executor sandbox.
@@ -209,10 +219,11 @@ GET /api/v1/agent-runs/{id}/tool-invocations
 ```bash
 make test-api          # unit/integration tests
 make test-e2e          # Playwright browser tests
+make eval-smoke        # deterministic evaluation-harness self-test
 make backup-drill      # PostgreSQL restore verification
 ```
 
-`test-e2e` expects the stack at `E2E_BASE_URL` (default `http://127.0.0.1:13000`). Set `E2E_SESSION_TOKEN` for authenticated stacks.
+`test-e2e` expects the stack at `E2E_BASE_URL` (default `http://127.0.0.1:13000`). Set `E2E_SESSION_TOKEN` for authenticated stacks. Real agent evaluations use `EVAL_AGENT_COMMAND` and `make eval`; see `evals/README.md`.
 
 ### Verify public webhook ingress
 

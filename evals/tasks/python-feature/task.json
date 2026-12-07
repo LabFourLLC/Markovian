@@ -1,0 +1,8 @@
+{
+  "id": "python-feature",
+  "category": "feature",
+  "description": "Implement a small, fully specified string feature.",
+  "prompt": "Implement slugify(text) in textutils.py. Lowercase the text, replace each run of non-ASCII-alphanumeric characters with one hyphen, and strip leading/trailing hyphens. Examples: '  Hello, World!  ' -> 'hello-world'; 'Already--Slugged' -> 'already-slugged'. Do not modify tests. Run python -m unittest -v when finished.",
+  "test_command": ["python", "-m", "unittest", "-v"],
+  "timeout_seconds": 120
+}

@@ -1,0 +1,8 @@
+{
+  "id": "experiment-spec",
+  "category": "experiment",
+  "description": "Produce a valid minimal experiment specification.",
+  "prompt": "Create experiment.json for train.py. Use an inline source with script_path 'train.py', inline script content, and commit=false. Use runtime flavor 'cpu-basic' and timeout_seconds 300. Disable tracking. Set budget.max_cost_usd to 0.25 or less. Do not modify tests. Run python -m unittest -v when finished.",
+  "test_command": ["python", "-m", "unittest", "-v"],
+  "timeout_seconds": 120
+}

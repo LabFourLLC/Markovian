@@ -4,6 +4,7 @@ import hashlib
 import hmac
 import json
 import uuid
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from sqlalchemy import select
@@ -21,7 +22,11 @@ async def test_manifest_and_webhook_signature(client) -> None:
     manifest_response = await client.get("/api/v1/integrations/github/manifest")
     assert manifest_response.status_code == 200
     payload = manifest_response.json()
-    assert payload["url"] == "https://github.com/settings/apps/new"
+    manifest_url = urlsplit(payload["url"])
+    assert f"{manifest_url.scheme}://{manifest_url.netloc}{manifest_url.path}" == (
+        "https://github.com/settings/apps/new"
+    )
+    assert parse_qs(manifest_url.query)["state"] == [payload["state"]]
     assert payload["manifest"]["default_permissions"]["contents"] == "write"
     assert payload["webhook_enabled"] is False
     assert payload["manifest"]["hook_attributes"]["active"] is False
@@ -29,8 +34,7 @@ async def test_manifest_and_webhook_signature(client) -> None:
 
     secret = "webhook-secret"
     body = b'{"zen":"Keep it simple."}'
-    signature = "sha256=" + \
-        hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
+    signature = "sha256=" + hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
     assert verify_webhook_signature(secret, body, signature)
     assert not verify_webhook_signature(secret, body, "sha256=bad")
 
@@ -109,8 +113,7 @@ async def test_repository_discovery_refreshes_installation_token(monkeypatch) ->
     monkeypatch.setattr(
         "control_center.services.github.installation_token", fake_installation_token
     )
-    monkeypatch.setattr(
-        "control_center.services.github.github_request", fake_github_request)
+    monkeypatch.setattr("control_center.services.github.github_request", fake_github_request)
     connection = IntegrationConnection(
         workspace_id=uuid.uuid4(),
         provider="github",

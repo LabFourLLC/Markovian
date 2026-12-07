@@ -21,8 +21,10 @@ class _Containers:
     def __init__(self) -> None:
         self.command = ""
         self.environment: dict[str, str] = {}
+        self.kwargs: dict = {}
 
     def run(self, _image, **kwargs):
+        self.kwargs = kwargs
         self.command = kwargs["command"][2]
         self.environment = kwargs["environment"]
         return type("Container", (), {"id": "fake-container"})()
@@ -71,6 +73,26 @@ def test_executor_resume_checks_out_fetched_head() -> None:
     assert 'git -C /work/repo fetch origin "$CHECKOUT_BRANCH"' in command
     assert 'git -C /work/repo checkout -B "$CHECKOUT_BRANCH" FETCH_HEAD' in command
     assert '"origin/$CHECKOUT_BRANCH"' not in command
+
+
+def test_executor_container_has_no_host_control_or_writable_system_paths() -> None:
+    manager = DockerRunManager()
+    manager._client = _Client()
+    manager.create_run(_payload())
+    kwargs = manager.client.containers.kwargs
+
+    assert kwargs["user"] == "10001:10001"
+    assert kwargs["read_only"] is True
+    assert kwargs["cap_drop"] == ["ALL"]
+    assert kwargs["security_opt"] == ["no-new-privileges:true"]
+    assert not kwargs.get("privileged", False)
+    assert "noexec" in kwargs["tmpfs"]["/tmp"]
+    assert "nosuid" in kwargs["tmpfs"]["/tmp"]
+    assert "nodev" in kwargs["tmpfs"]["/tmp"]
+    assert "noexec" in kwargs["tmpfs"]["/data/pyagent"]
+    assert kwargs["pids_limit"] == get_settings().agent_run_pids_limit
+    assert kwargs["mem_limit"] == get_settings().agent_run_memory
+    assert "/var/run/docker.sock" not in str(kwargs["volumes"])
 
 
 @pytest.mark.parametrize("branch", ["agent/../main", "/absolute", "trailing/"])

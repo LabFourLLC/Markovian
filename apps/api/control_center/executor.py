@@ -165,8 +165,8 @@ class DockerRunManager:
                 "user": "10001:10001",
                 "read_only": True,
                 "tmpfs": {
-                    "/tmp": "size=512m,mode=1777",
-                    "/data/pyagent": "size=64m,mode=1777",
+                    "/tmp": "size=512m,mode=1777,noexec,nosuid,nodev",
+                    "/data/pyagent": "size=64m,mode=1777,noexec,nosuid,nodev",
                 },
                 "cap_drop": ["ALL"],
                 "security_opt": ["no-new-privileges:true"],

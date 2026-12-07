@@ -40,6 +40,8 @@ A private, Docker-first **project control center for software and data-science w
 - Experiment specs with GitHub or agent-authored scripts, approval/budget checks, job reconciliation, and W&B result links
 - Repeatable experiment suites with immutable script/data/model revisions, aggregate budgets, metric/cost comparison, and deliverable promotion
 - Read-only model/dataset/Space volumes and job-scoped writable bucket outputs with output-file indexing
+- Double-gated live-suite smoke harness with JSON evidence for provider-backed acceptance testing
+- Provider-independent agent evaluation harness with hidden acceptance tests and nightly-run scaffolding
 - Encrypted model API keys and per-agent model assignment
 - Hugging Face organization billing through the `X-HF-Bill-To` header
 - RustFS S3-compatible artifact storage
@@ -327,6 +329,15 @@ npm run test:e2e
 
 For authenticated stacks, set `E2E_SESSION_TOKEN` to a valid session token. In development-auth mode, no token is needed. `E2E_BASE_URL` defaults to `http://127.0.0.1:13000`.
 
+### Validation and evaluation harnesses
+
+```bash
+make eval-smoke     # deterministic test of the evaluation harness itself
+make suite-smoke    # real HF/W&B jobs; requires explicit gates and configuration
+```
+
+The live suite harness is manual because it submits paid provider jobs. Follow [`docs/LIVE_SUITE_VALIDATION.md`](docs/LIVE_SUITE_VALIDATION.md) for prerequisites, budget controls, evidence, and cleanup. See [`evals/README.md`](evals/README.md) to connect a real agent command for nightly evaluations.
+
 ### Useful commands
 
 ```bash
@@ -372,6 +383,8 @@ CONTRIBUTING.md           Development workflow
 - [`docs/API.md`](docs/API.md) — API conventions and endpoint map
 - [`docs/OPERATIONS.md`](docs/OPERATIONS.md) — deployment, backup, upgrade, and troubleshooting
 - [`docs/SECURITY.md`](docs/SECURITY.md) — trust boundaries and production checklist
+- [`docs/LIVE_SUITE_VALIDATION.md`](docs/LIVE_SUITE_VALIDATION.md) — gated live HF/W&B suite acceptance procedure
+- [`evals/README.md`](evals/README.md) — agent evaluation harness and nightly scheduling
 - [`docs/adr/`](docs/adr/) — architecture decision records
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) — local development and contribution workflow
 - [`CHANGELOG.md`](CHANGELOG.md) — notable changes

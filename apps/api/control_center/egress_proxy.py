@@ -10,6 +10,8 @@ from control_center.config import get_settings
 
 logger = logging.getLogger(__name__)
 
+_NAT64_WELL_KNOWN = ipaddress.IPv6Network("64:ff9b::/96")
+
 
 def parse_csv(value: str) -> set[str]:
     return {item.strip().lower().rstrip(".") for item in value.split(",") if item.strip()}
@@ -26,9 +28,20 @@ def host_allowed(host: str, allowed_domains: set[str]) -> bool:
 
 def address_is_public(address: str) -> bool:
     try:
-        return ipaddress.ip_address(address).is_global
+        parsed = ipaddress.ip_address(address)
     except ValueError:
         return False
+    # Python marks multicast addresses as globally routable, but agents must
+    # only connect to public unicast destinations.
+    if not parsed.is_global or parsed.is_multicast:
+        return False
+    if isinstance(parsed, ipaddress.IPv6Address):
+        embedded: ipaddress.IPv4Address | None = parsed.ipv4_mapped
+        if embedded is None and parsed in _NAT64_WELL_KNOWN:
+            embedded = ipaddress.IPv4Address(int(parsed) & 0xFFFFFFFF)
+        if embedded is not None:
+            return address_is_public(str(embedded))
+    return True
 
 
 class EgressProxy:

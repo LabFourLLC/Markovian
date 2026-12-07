@@ -82,12 +82,17 @@ async def submit_experiment_suite(
     wandb_connection_id: uuid.UUID | None = None,
     retry_failed: bool = False,
 ) -> list[ExternalJob]:
+    # Hold the suite row for the submission transaction. Concurrent submit
+    # requests then observe the jobs created by the first request instead of
+    # both calling HF for the same case.
     suite_artifact = await session.scalar(
-        select(Artifact).where(
+        select(Artifact)
+        .where(
             Artifact.id == suite_artifact_id,
             Artifact.workspace_id == workspace_id,
             Artifact.kind == "experiment_suite",
         )
+        .with_for_update()
     )
     if suite_artifact is None:
         raise ValueError("Experiment suite not found")

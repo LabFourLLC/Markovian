@@ -84,7 +84,7 @@ async def github_manifest(
         state=state,
     )
     return GitHubManifestRead(
-        url=manifest_url(html_url, organization),
+        url=manifest_url(html_url, organization, state),
         manifest=manifest,
         state=state,
         webhook_enabled=webhook_enabled,
@@ -132,8 +132,7 @@ async def github_manifest_callback(
     session.add(connection)
     await session.commit()
     install_url = f"{html_url.rstrip('/')}/apps/{app_data['slug']}/installations/new"
-    install_state = encode_manifest_state(
-        {"connection_id": str(connection.id)})
+    install_state = encode_manifest_state({"connection_id": str(connection.id)})
     return RedirectResponse(f"{install_url}?{urlencode({'state': install_state})}")
 
 
@@ -148,12 +147,10 @@ async def github_setup(
         state_payload = decode_manifest_state(state)
         connection_id = uuid.UUID(str(state_payload["connection_id"]))
     except (ValueError, KeyError) as exc:
-        raise HTTPException(
-            status_code=400, detail="Invalid installation state") from exc
+        raise HTTPException(status_code=400, detail="Invalid installation state") from exc
     connection = await session.get(IntegrationConnection, connection_id)
     if connection is None or connection.provider != "github":
-        raise HTTPException(
-            status_code=404, detail="GitHub connection not found")
+        raise HTTPException(status_code=404, detail="GitHub connection not found")
     connection.config = {
         **connection.config,
         "installation_id": str(installation_id),
@@ -170,8 +167,7 @@ async def github_webhook(request: Request, session: SessionDep) -> dict[str, str
     try:
         payload = json.loads(body or b"{}")
     except json.JSONDecodeError as exc:
-        raise HTTPException(
-            status_code=400, detail="Invalid JSON payload") from exc
+        raise HTTPException(status_code=400, detail="Invalid JSON payload") from exc
 
     installation_id = str(payload.get("installation", {}).get("id") or "")
     connections = (
@@ -209,8 +205,7 @@ async def github_webhook(request: Request, session: SessionDep) -> dict[str, str
     )
     if existing is not None:
         if not signature_valid:
-            raise HTTPException(
-                status_code=401, detail="Invalid webhook signature")
+            raise HTTPException(status_code=401, detail="Invalid webhook signature")
         if existing.signature_valid:
             return {"status": "duplicate"}
         # A correctly signed retry may replace an earlier rejected delivery.
@@ -239,8 +234,7 @@ async def github_webhook(request: Request, session: SessionDep) -> dict[str, str
     session.add(delivery)
     await session.commit()
     if not signature_valid:
-        raise HTTPException(
-            status_code=401, detail="Invalid webhook signature")
+        raise HTTPException(status_code=401, detail="Invalid webhook signature")
     if event in {"installation", "installation_repositories"}:
         invalidate_installation_token(connection.id)
     return {"status": "accepted"}
@@ -264,8 +258,7 @@ async def list_repositories(
     if connection is None:
         raise HTTPException(status_code=404, detail="Connection not found")
     if connection.provider != "github" or connection.status != "active":
-        raise HTTPException(
-            status_code=409, detail="GitHub connection is not active")
+        raise HTTPException(status_code=409, detail="GitHub connection is not active")
 
     connector = get_git_connector(connection.provider)
     repositories = await connector.list_repositories(connection)
@@ -350,8 +343,7 @@ async def link_project_resource(
         )
     )
     if resource is None:
-        raise HTTPException(
-            status_code=404, detail="External resource not found")
+        raise HTTPException(status_code=404, detail="External resource not found")
     link = ProjectResourceLink(
         project_id=project_id,
         resource_id=resource.id,
@@ -362,8 +354,7 @@ async def link_project_resource(
         await session.commit()
     except Exception as exc:
         await session.rollback()
-        raise HTTPException(
-            status_code=409, detail="Resource is already linked") from exc
+        raise HTTPException(status_code=409, detail="Resource is already linked") from exc
     return ProjectResourceLinkRead(
         id=link.id,
         project_id=link.project_id,

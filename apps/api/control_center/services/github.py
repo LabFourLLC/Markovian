@@ -9,6 +9,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from urllib.parse import urlencode
 
 import httpx
 import jwt
@@ -59,8 +60,7 @@ def manifest_payload(
     state: str,
 ) -> tuple[str, dict[str, Any]]:
     settings = get_settings()
-    callback_base = (
-        settings.public_api_url or "http://localhost:18000").rstrip("/")
+    callback_base = (settings.public_api_url or "http://localhost:18000").rstrip("/")
     webhook_url = settings.github_webhook_url
     public_api = settings.public_api_url or ""
     public_api_is_local = any(
@@ -109,11 +109,15 @@ def manifest_payload(
     return state, manifest, bool(webhook_url)
 
 
-def manifest_url(html_url: str, organization: str | None) -> str:
+def manifest_url(html_url: str, organization: str | None, state: str = "") -> str:
     base = html_url.rstrip("/")
     if organization:
-        return f"{base}/organizations/{organization}/settings/apps/new"
-    return f"{base}/settings/apps/new"
+        url = f"{base}/organizations/{organization}/settings/apps/new"
+    else:
+        url = f"{base}/settings/apps/new"
+    # GitHub's manifest flow expects the CSRF state as a query parameter on
+    # the form action. Sending it only as a POST field loses it across login.
+    return f"{url}?{urlencode({'state': state})}" if state else url
 
 
 def encrypt_app_secrets(
@@ -208,8 +212,7 @@ async def installation_token(
             )
         payload = response.json()
     token = str(payload["token"])
-    expires_at = datetime.fromisoformat(
-        str(payload["expires_at"]).replace("Z", "+00:00"))
+    expires_at = datetime.fromisoformat(str(payload["expires_at"]).replace("Z", "+00:00"))
     _token_cache[cache_key] = (token, expires_at)
     return token
 

@@ -44,6 +44,19 @@ def _json_hash(payload: Any) -> str:
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
+def _redact_secrets(text: str, values: list[Any]) -> str:
+    """Remove known credential values before persisting provider errors."""
+    redacted = text
+    candidates = sorted(
+        {str(value) for value in values if value is not None and str(value)},
+        key=len,
+        reverse=True,
+    )
+    for value in candidates:
+        redacted = redacted.replace(value, "[REDACTED]")
+    return redacted
+
+
 def _parse_datetime(value: Any) -> datetime | None:
     if not value:
         return None
@@ -605,11 +618,16 @@ async def submit_experiment_job(
     run_id: uuid.UUID | None = None,
     retry_nonce: str | None = None,
 ) -> ExternalJob:
+    # Serialize submissions for the same approved artifact. The unique
+    # idempotency key remains the final guard, but the row lock prevents two
+    # concurrent HTTP requests from both calling the provider first.
     artifact = await session.scalar(
-        select(Artifact).where(
+        select(Artifact)
+        .where(
             Artifact.id == artifact_id,
             Artifact.workspace_id == workspace_id,
         )
+        .with_for_update()
     )
     if artifact is None:
         raise ValueError("Experiment specification not found")
@@ -877,8 +895,14 @@ async def submit_experiment_spec_job(
                 )
             )
     except Exception as exc:
+        sensitive_values = [
+            *secrets.values(),
+            getattr(hf_connector, "token", ""),
+            _secret_payload(wandb_connection).get("api_key") if wandb_connection else "",
+        ]
+        safe_error = _redact_secrets(str(exc), sensitive_values)
         job.status = "ERROR"
-        job.error = str(exc)[:4000]
+        job.error = safe_error[:4000]
         job.completed_at = datetime.now(UTC)
         if job.run_id is not None:
             session.add(
@@ -894,7 +918,7 @@ async def submit_experiment_spec_job(
                         "secret_names": sorted(secrets),
                     },
                     status="failed",
-                    error=str(exc)[:2000],
+                    error=safe_error[:2000],
                     completed_at=datetime.now(UTC),
                 )
             )
@@ -1017,6 +1041,9 @@ async def retry_external_job(
     session: AsyncSession,
     job: ExternalJob,
 ) -> ExternalJob:
+    # Lock the original attempt so concurrent retry clicks cannot both submit
+    # a replacement provider job.
+    await session.refresh(job, with_for_update=True)
     if job.status not in TERMINAL_JOB_STATES:
         raise ValueError("Only terminal jobs can be retried")
     spec = parse_experiment_spec(job.spec_snapshot)

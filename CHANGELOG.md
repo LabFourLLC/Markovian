@@ -5,6 +5,9 @@
 ### Added
 
 - Experiment suites with per-case parameter overrides, aggregate budgets, and idempotent retry
+- Double-gated live experiment-suite smoke harness with JSON evidence and a deployment runbook
+- Provider-independent agent evaluation harness with hidden acceptance tests and nightly scheduling guidance
+- Connector failure-path coverage for HF/W&B outages and credential-safe provider errors
 - Append-only approval history linked to promoted experiment results
 - Immutable script, dataset, model, and Space revision resolution before approval
 - Read-only repository volume mounts and job-scoped writable bucket output indexing
@@ -41,6 +44,11 @@
 
 ### Fixed
 
+- GitHub App manifest state is now included in the form-action query string so it survives the GitHub login redirect.
+- Concurrent suite, experiment, and retry submissions are serialized before provider calls to prevent duplicate jobs.
+- Known HF, W&B, and GitHub credential values are redacted from persisted submission errors.
+- Agent tmpfs mounts now enforce the documented `noexec`, `nosuid`, and `nodev` restrictions.
+- Egress policy rejects multicast and NAT64 addresses that embed non-public IPv4 destinations.
 - Actual provider-billed cost remains unknown instead of being populated from the hardware estimate.
 - Same-name experiment jobs no longer overwrite each other's result artifacts.
 - Experimental retries execute the original stored spec snapshot even if the artifact is edited later.
@@ -66,6 +74,7 @@
 
 ### Security
 
+- Regression coverage for allowlisted private-address denial, link-local metadata, multicast, NAT64, executor isolation, and provider-error redaction
 - Non-root isolated agent containers with read-only root filesystems and resource limits
 - Run-scoped tool capabilities and independent policy enforcement
 - Short-lived GitHub installation tokens for clone/push

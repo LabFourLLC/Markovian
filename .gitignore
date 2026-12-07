@@ -18,3 +18,5 @@ blob-report/
 *.tsbuildinfo
 .DS_Store
 *.log
+eval-results/
+live-suite-evidence-*.json
