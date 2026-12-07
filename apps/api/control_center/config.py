@@ -95,7 +95,7 @@ class Settings(BaseSettings):
     agent_egress_allow_private_hosts: str = ""
 
     rate_limit_enabled: bool = True
-    rate_limit_api_per_minute: int = 300
+    rate_limit_api_per_minute: int = 1200
     rate_limit_auth_per_minute: int = 30
     rate_limit_webhook_per_minute: int = 120
     rate_limit_trust_proxy: bool = False

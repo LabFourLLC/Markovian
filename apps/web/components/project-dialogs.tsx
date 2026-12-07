@@ -1,10 +1,12 @@
 "use client";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import {
   createDeliverable,
   createMilestone,
+  deleteProject,
   updateDeliverable,
   updateMilestone,
   updateProject,
@@ -14,6 +16,51 @@ import {
 } from "@/lib/api";
 import { Modal } from "./modal";
 
+export function DeleteProjectDialog({
+  project,
+  onClose,
+  onDeleted,
+}: {
+  project: Project;
+  onClose: () => void;
+  onDeleted?: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const mutation = useMutation({
+    mutationFn: () => deleteProject(project.id),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["projects"] });
+      onDeleted?.();
+      onClose();
+    },
+  });
+  return (
+    <Modal title="Delete project" onClose={onClose}>
+      <div className="form">
+        <p className="auth-subtitle">
+          Delete <strong>{project.key} · {project.name}</strong>? This permanently
+          removes its milestones, deliverables, issues, agent runs, proposals, and
+          linked repository associations. This cannot be undone.
+        </p>
+        {mutation.error ? <p className="error-text">{mutation.error.message}</p> : null}
+        <footer className="form-actions">
+          <button type="button" className="button secondary" onClick={onClose}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="button danger-button"
+            onClick={() => mutation.mutate()}
+            disabled={mutation.isPending}
+          >
+            {mutation.isPending ? "Deleting…" : "Delete project"}
+          </button>
+        </footer>
+      </div>
+    </Modal>
+  );
+}
+
 export function ProjectEditDialog({
   project,
   onClose,
@@ -22,6 +69,8 @@ export function ProjectEditDialog({
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
+  const router = useRouter();
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [name, setName] = useState(project.name);
   const [description, setDescription] = useState(project.description);
   const [status, setStatus] = useState(project.status);
@@ -39,6 +88,19 @@ export function ProjectEditDialog({
   function submit(event: FormEvent) {
     event.preventDefault();
     mutation.mutate();
+  }
+
+  if (confirmingDelete) {
+    return (
+      <DeleteProjectDialog
+        project={project}
+        onClose={() => setConfirmingDelete(false)}
+        onDeleted={() => {
+          onClose();
+          router.push("/projects");
+        }}
+      />
+    );
   }
 
   return (
@@ -66,7 +128,14 @@ export function ProjectEditDialog({
           </select>
         </label>
         {mutation.error ? <p className="error-text">{mutation.error.message}</p> : null}
-        <footer className="form-actions">
+        <footer className="form-actions spread">
+          <button
+            type="button"
+            className="button danger-button"
+            onClick={() => setConfirmingDelete(true)}
+          >
+            Delete project
+          </button>
           <button type="button" className="button secondary" onClick={onClose}>
             Cancel
           </button>

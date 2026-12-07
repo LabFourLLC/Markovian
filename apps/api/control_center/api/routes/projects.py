@@ -2,17 +2,29 @@ from __future__ import annotations
 
 import uuid
 
-from fastapi import APIRouter, HTTPException, status
-from sqlalchemy import select
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import delete, or_, select
 from sqlalchemy.exc import IntegrityError
 
-from control_center.api.deps import ContextDep, SessionDep
+from control_center.api.deps import ContextDep, SessionDep, require_roles
 from control_center.models import (
     ActivityEvent,
+    AgentRun,
+    Approval,
+    Artifact,
     Deliverable,
+    ExternalJob,
     ExternalPullRequest,
+    ExternalPullRequestCheck,
+    Issue,
     Milestone,
     Project,
+    ProjectResourceLink,
+    Proposal,
+    PullRequestFeedback,
+    RunEvent,
+    RunUsageEvent,
+    ToolInvocation,
     WorkflowState,
 )
 from control_center.schemas import (
@@ -33,6 +45,80 @@ from control_center.schemas import (
 from control_center.services.work import get_project, list_project_issues
 
 router = APIRouter(prefix="/projects", tags=["projects"])
+
+
+async def _delete_project_records(session, project: Project) -> None:
+    """Delete project-owned rows explicitly so cleanup also works without FK cascades."""
+    issue_ids = select(Issue.id).where(Issue.project_id == project.id)
+    deliverable_ids = select(Deliverable.id).where(Deliverable.project_id == project.id)
+    run_filter = or_(
+        AgentRun.project_id == project.id,
+        AgentRun.issue_id.in_(issue_ids),
+    )
+    run_ids = select(AgentRun.id).where(run_filter)
+    proposal_ids = select(Proposal.id).where(Proposal.project_id == project.id)
+    pull_request_filter = or_(
+        ExternalPullRequest.project_id == project.id,
+        ExternalPullRequest.issue_id.in_(issue_ids),
+    )
+    pull_request_ids = select(ExternalPullRequest.id).where(pull_request_filter)
+    external_job_filter = or_(
+        ExternalJob.project_id == project.id,
+        ExternalJob.issue_id.in_(issue_ids),
+    )
+
+    await session.execute(
+        delete(Approval).where(Approval.proposal_id.in_(proposal_ids))
+    )
+    await session.execute(delete(Proposal).where(Proposal.project_id == project.id))
+    await session.execute(delete(ExternalJob).where(external_job_filter))
+    await session.execute(
+        delete(ExternalPullRequestCheck).where(
+            ExternalPullRequestCheck.pull_request_id.in_(pull_request_ids)
+        )
+    )
+    await session.execute(
+        delete(PullRequestFeedback).where(
+            PullRequestFeedback.pull_request_id.in_(pull_request_ids)
+        )
+    )
+    await session.execute(
+        delete(ExternalPullRequest).where(pull_request_filter)
+    )
+    await session.execute(delete(RunEvent).where(RunEvent.run_id.in_(run_ids)))
+    await session.execute(
+        delete(RunUsageEvent).where(RunUsageEvent.run_id.in_(run_ids))
+    )
+    await session.execute(
+        delete(ToolInvocation).where(ToolInvocation.run_id.in_(run_ids))
+    )
+    await session.execute(
+        delete(Artifact).where(
+            or_(
+                Artifact.issue_id.in_(issue_ids),
+                Artifact.deliverable_id.in_(deliverable_ids),
+                Artifact.run_id.in_(run_ids),
+            )
+        )
+    )
+    await session.execute(
+        delete(ActivityEvent).where(
+            or_(
+                ActivityEvent.project_id == project.id,
+                ActivityEvent.issue_id.in_(issue_ids),
+            )
+        )
+    )
+    await session.execute(
+        delete(ProjectResourceLink).where(ProjectResourceLink.project_id == project.id)
+    )
+    await session.execute(delete(Issue).where(Issue.project_id == project.id))
+    await session.execute(
+        delete(Deliverable).where(Deliverable.project_id == project.id)
+    )
+    await session.execute(delete(Milestone).where(Milestone.project_id == project.id))
+    await session.execute(delete(AgentRun).where(run_filter))
+    await session.delete(project)
 
 
 @router.get("", response_model=list[ProjectRead])
@@ -245,6 +331,35 @@ async def update_deliverable(
     await session.commit()
     await session.refresh(deliverable)
     return deliverable
+
+
+@router.delete(
+    "/{project_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(require_roles("owner", "admin"))],
+)
+async def delete_project(
+    project_id: uuid.UUID,
+    session: SessionDep,
+    context: ContextDep,
+) -> None:
+    project = await get_project(session, context.workspace_id, project_id)
+    await _delete_project_records(session, project)
+    session.add(
+        ActivityEvent(
+            workspace_id=context.workspace_id,
+            project_id=None,
+            actor_type="user",
+            actor_id=str(context.user_id),
+            event_type="project.deleted",
+            payload={
+                "project_id": str(project.id),
+                "key": project.key,
+                "name": project.name,
+            },
+        )
+    )
+    await session.commit()
 
 
 @router.get("/{project_id}/board", response_model=BoardRead)

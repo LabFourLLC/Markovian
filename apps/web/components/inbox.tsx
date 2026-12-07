@@ -122,7 +122,11 @@ export function Inbox() {
             {items.map((item) => (
               <Link
                 className={`inbox-item ${item.severity} ${readIds.has(item.id) ? "read" : ""}`}
-                href={item.action_url}
+                href={
+                  item.proposal_id
+                    ? `${item.action_url}?proposal=${item.proposal_id}`
+                    : item.action_url
+                }
                 key={item.id}
                 onClick={() => markRead(item.id)}
               >

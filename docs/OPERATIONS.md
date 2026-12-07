@@ -79,7 +79,7 @@ Important `.env` values:
 | `AGENT_RUN_MAX_TOTAL_TOKENS` | Default per-run token budget; `0` is unlimited |
 | `AGENT_RUN_MAX_COST_USD` | Default per-run estimated-cost budget; `0` is unlimited |
 | `AGENT_INPUT_COST_PER_MILLION_TOKENS` / `AGENT_OUTPUT_COST_PER_MILLION_TOKENS` | Rates used for cost estimates |
-| `RATE_LIMIT_*` | Process-local API/auth/webhook rate limits |
+| `RATE_LIMIT_*` | Process-local API/auth/webhook rate limits; API traffic is session-scoped behind the web proxy |
 | `RETENTION_*` | Webhook, run-event, and feedback retention windows |
 | `ISOLATED_AGENT_SLUGS` | Roles that use per-run containers |
 

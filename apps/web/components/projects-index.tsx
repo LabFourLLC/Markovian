@@ -1,11 +1,12 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, FolderKanban, Plus, Search } from "lucide-react";
+import { ArrowRight, FolderKanban, Plus, Search, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { getProjects, updateProject, type Project } from "@/lib/api";
 import { NewProjectDialog } from "./new-project-dialog";
+import { DeleteProjectDialog } from "./project-dialogs";
 import { Sidebar } from "./sidebar";
 
 const statusFilters = ["all", "active", "paused", "completed", "archived"];
@@ -42,6 +43,7 @@ function ProjectStatusSelect({ project }: { project: Project }) {
 
 export function ProjectsIndex() {
   const [showNewProject, setShowNewProject] = useState(false);
+  const [deletingProject, setDeletingProject] = useState<Project | null>(null);
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("all");
   const projects = useQuery({ queryKey: ["projects"], queryFn: getProjects });
@@ -139,6 +141,14 @@ export function ProjectsIndex() {
                 </Link>
                 <footer>
                   <ProjectStatusSelect project={project} />
+                  <button
+                    className="icon-button danger-icon"
+                    onClick={() => setDeletingProject(project)}
+                    aria-label={`Delete ${project.name}`}
+                    title="Delete project"
+                  >
+                    <Trash2 size={14} />
+                  </button>
                   <Link className="project-open-link" href={`/projects/${project.id}`}>
                     Open <ArrowRight size={15} />
                   </Link>
@@ -149,6 +159,12 @@ export function ProjectsIndex() {
         </div>
       </main>
       {showNewProject ? <NewProjectDialog onClose={() => setShowNewProject(false)} /> : null}
+      {deletingProject ? (
+        <DeleteProjectDialog
+          project={deletingProject}
+          onClose={() => setDeletingProject(null)}
+        />
+      ) : null}
     </div>
   );
 }

@@ -1,7 +1,20 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bot, Check, ChevronRight, Loader2, ShieldCheck, Sparkles, X } from "lucide-react";
+import {
+  Bot,
+  CalendarDays,
+  Check,
+  ChevronDown,
+  Flag,
+  Link2,
+  Loader2,
+  PackageCheck,
+  ShieldCheck,
+  Sparkles,
+  SquareCheckBig,
+  X,
+} from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import {
   cancelAgentRun,
@@ -14,6 +27,147 @@ import {
 } from "@/lib/api";
 
 const terminal = new Set(["succeeded", "failed", "cancelled", "timed_out"]);
+
+type PlanOperation = Record<string, unknown>;
+
+function text(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
+
+function operationIcon(type: string) {
+  if (type === "create_milestone") return <Flag size={14} />;
+  if (type === "create_deliverable") return <PackageCheck size={14} />;
+  return <SquareCheckBig size={14} />;
+}
+
+function operationLabel(type: string) {
+  if (type === "create_milestone") return "Milestone";
+  if (type === "create_deliverable") return "Deliverable";
+  if (type === "create_issue") return "Issue";
+  return type.replaceAll("_", " ");
+}
+
+function PlanOperationDetails({
+  operation,
+  referenceTitles,
+  defaultOpen,
+}: {
+  operation: PlanOperation;
+  referenceTitles: Map<string, string>;
+  defaultOpen: boolean;
+}) {
+  const type = text(operation.type);
+  const title = text(operation.title) || "Untitled";
+  const description = text(operation.description);
+  const ref = text(operation.ref);
+  const milestoneRef = text(operation.milestone_ref);
+  const deliverableRef = text(operation.deliverable_ref);
+  const acceptanceCriteria = text(operation.acceptance_criteria);
+  const dueDate = text(operation.due_date);
+  const priority = text(operation.priority);
+  const estimate =
+    typeof operation.estimate === "number" ? operation.estimate : null;
+  const linkedMilestone = milestoneRef
+    ? referenceTitles.get(milestoneRef) ?? milestoneRef
+    : "";
+  const linkedDeliverable = deliverableRef
+    ? referenceTitles.get(deliverableRef) ?? deliverableRef
+    : "";
+
+  return (
+    <details className="operation-detail" open={defaultOpen}>
+      <summary>
+        <span className={`operation-kind ${type}`}>{operationIcon(type)}</span>
+        <span className="operation-summary-text">
+          <strong>{title}</strong>
+          <small>{operationLabel(type)}</small>
+        </span>
+        {priority && priority !== "none" ? (
+          <span className={`priority ${priority}`}>{priority}</span>
+        ) : null}
+        {estimate !== null ? <span className="operation-estimate">{estimate} pt</span> : null}
+        <ChevronDown className="operation-chevron" size={14} />
+      </summary>
+      <div className="operation-body">
+        {description ? <p>{description}</p> : <p className="muted-copy">No description provided.</p>}
+        {acceptanceCriteria ? (
+          <div className="operation-acceptance">
+            <strong>Acceptance criteria</strong>
+            <p>{acceptanceCriteria}</p>
+          </div>
+        ) : null}
+        <dl className="operation-meta">
+          {linkedMilestone ? (
+            <div>
+              <dt><Link2 size={12} /> Milestone</dt>
+              <dd>{linkedMilestone}</dd>
+            </div>
+          ) : null}
+          {linkedDeliverable ? (
+            <div>
+              <dt><Link2 size={12} /> Deliverable</dt>
+              <dd>{linkedDeliverable}</dd>
+            </div>
+          ) : null}
+          {dueDate ? (
+            <div>
+              <dt><CalendarDays size={12} /> Target date</dt>
+              <dd>{dueDate}</dd>
+            </div>
+          ) : null}
+          {ref ? (
+            <div>
+              <dt>Reference</dt>
+              <dd><code>{ref}</code></dd>
+            </div>
+          ) : null}
+        </dl>
+      </div>
+    </details>
+  );
+}
+
+function PlanOperations({ operations }: { operations: PlanOperation[] }) {
+  const referenceTitles = new Map<string, string>();
+  for (const operation of operations) {
+    const ref = text(operation.ref);
+    const title = text(operation.title);
+    if (ref && title) referenceTitles.set(ref, title);
+  }
+  const groups = [
+    { type: "create_milestone", label: "Milestones" },
+    { type: "create_deliverable", label: "Deliverables" },
+    { type: "create_issue", label: "Issues" },
+  ];
+  return (
+    <div className="operation-groups">
+      {groups.map((group) => {
+        const items = operations
+          .map((operation, index) => ({ operation, index }))
+          .filter(({ operation }) => operation.type === group.type);
+        if (!items.length) return null;
+        return (
+          <section className="operation-group" key={group.type}>
+            <header>
+              <span>{operationIcon(group.type)} {group.label}</span>
+              <span className="tab-count">{items.length}</span>
+            </header>
+            <div className="operation-list">
+              {items.map(({ operation, index }) => (
+                <PlanOperationDetails
+                  key={`${group.type}-${index}`}
+                  operation={operation}
+                  referenceTitles={referenceTitles}
+                  defaultOpen={operations.length <= 6}
+                />
+              ))}
+            </div>
+          </section>
+        );
+      })}
+    </div>
+  );
+}
 
 export function AgentDock({
   projectId,
@@ -189,13 +343,6 @@ export function AgentDock({
           </section>
         ) : null}
 
-        {assistantText ? (
-          <details className="agent-output">
-            <summary>Planner output</summary>
-            <pre>{assistantText}</pre>
-          </details>
-        ) : null}
-
         {proposal.data ? (
           <section className="proposal-card">
             <div className="proposal-heading">
@@ -206,17 +353,22 @@ export function AgentDock({
               </div>
             </div>
             <p>{proposal.data.summary}</p>
-            <div className="operation-list">
-              {proposal.data.operations.map((operation, index) => (
-                <div className="operation" key={`${operation.type}-${index}`}>
-                  <ChevronRight size={14} />
-                  <div>
-                    <small>{String(operation.type).replaceAll("_", " ")}</small>
-                    <strong>{String(operation.title ?? "Untitled")}</strong>
-                  </div>
-                </div>
-              ))}
+            <div className="proposal-stats">
+              <span>
+                {proposal.data.operations.filter((operation) => operation.type === "create_milestone").length} milestones
+              </span>
+              <span>
+                {proposal.data.operations.filter((operation) => operation.type === "create_deliverable").length} deliverables
+              </span>
+              <span>
+                {proposal.data.operations.filter((operation) => operation.type === "create_issue").length} issues
+              </span>
             </div>
+            <p className="proposal-hint">
+              Select a component to review its description, relationships, and acceptance criteria.
+              Nothing is created until you approve.
+            </p>
+            <PlanOperations operations={proposal.data.operations} />
             {proposal.data.status === "pending" ? (
               <div className="proposal-actions">
                 <button
@@ -243,6 +395,13 @@ export function AgentDock({
             )}
             {decide.error ? <p className="error-text">{decide.error.message}</p> : null}
           </section>
+        ) : null}
+
+        {assistantText ? (
+          <details className="agent-output raw-planner-output">
+            <summary>Raw planner output (JSON)</summary>
+            <pre>{assistantText}</pre>
+          </details>
         ) : null}
 
         {events.data?.some((event) => event.type === "run.failed") ? (

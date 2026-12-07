@@ -79,6 +79,18 @@ test("project status, milestones, deliverables, and repositories are manageable"
   await expect(page.getByText("Linked to this project")).toBeVisible();
 });
 
+test("projects can be deleted from the projects page", async ({ page }) => {
+  const project = await createProject(page, "Disposable project");
+  await page.goto("/projects");
+  const card = page.locator(".project-card").filter({ hasText: project.name });
+  await card.getByRole("button", { name: `Delete ${project.name}` }).click();
+  await expect(page.getByText(/This permanently removes its milestones/)).toBeVisible();
+  await page.getByRole("button", { name: "Delete project", exact: true }).click();
+  await expect(card).toHaveCount(0);
+  const response = await page.request.get(`/api/v1/projects/${project.id}`);
+  expect(response.status()).toBe(404);
+});
+
 test("board cards open on click and move between columns with a drag overlay", async ({
   page,
 }) => {

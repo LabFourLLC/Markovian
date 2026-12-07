@@ -6,14 +6,18 @@ from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import RedirectResponse
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from control_center.api.deps import ContextDep, SessionDep, require_roles
 from control_center.config import get_settings
 from control_center.models import (
+    ExternalJob,
+    ExternalPullRequest,
+    ExternalPullRequestCheck,
     ExternalResource,
     IntegrationConnection,
     ProjectResourceLink,
+    PullRequestFeedback,
     WebhookDelivery,
 )
 from control_center.schemas import (
@@ -238,6 +242,69 @@ async def github_webhook(request: Request, session: SessionDep) -> dict[str, str
     if event in {"installation", "installation_repositories"}:
         invalidate_installation_token(connection.id)
     return {"status": "accepted"}
+
+
+@router.delete(
+    "/integrations/{connection_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(require_roles("owner", "admin"))],
+)
+async def delete_integration(
+    connection_id: uuid.UUID,
+    session: SessionDep,
+    context: ContextDep,
+) -> None:
+    connection = await session.scalar(
+        select(IntegrationConnection).where(
+            IntegrationConnection.id == connection_id,
+            IntegrationConnection.workspace_id == context.workspace_id,
+        )
+    )
+    if connection is None:
+        raise HTTPException(status_code=404, detail="Connection not found")
+    if connection.provider != "github":
+        raise HTTPException(
+            status_code=409,
+            detail="Only GitHub connections can be deleted from this endpoint",
+        )
+    resource_ids = select(ExternalResource.id).where(
+        ExternalResource.connection_id == connection.id
+    )
+    pull_request_ids = select(ExternalPullRequest.id).where(
+        ExternalPullRequest.connection_id == connection.id
+    )
+    await session.execute(
+        delete(ProjectResourceLink).where(
+            ProjectResourceLink.resource_id.in_(resource_ids)
+        )
+    )
+    await session.execute(
+        delete(ExternalPullRequestCheck).where(
+            ExternalPullRequestCheck.pull_request_id.in_(pull_request_ids)
+        )
+    )
+    await session.execute(
+        delete(PullRequestFeedback).where(
+            PullRequestFeedback.pull_request_id.in_(pull_request_ids)
+        )
+    )
+    await session.execute(
+        delete(ExternalPullRequest).where(
+            ExternalPullRequest.connection_id == connection.id
+        )
+    )
+    await session.execute(
+        delete(ExternalJob).where(ExternalJob.connection_id == connection.id)
+    )
+    await session.execute(
+        delete(WebhookDelivery).where(WebhookDelivery.connection_id == connection.id)
+    )
+    await session.execute(
+        delete(ExternalResource).where(ExternalResource.connection_id == connection.id)
+    )
+    invalidate_installation_token(connection.id)
+    await session.delete(connection)
+    await session.commit()
 
 
 @router.get(

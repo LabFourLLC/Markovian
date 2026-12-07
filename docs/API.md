@@ -36,7 +36,7 @@ curl -c cookies.txt -X POST http://127.0.0.1:18000/api/v1/auth/login \
 | Method | Path | Purpose |
 |---|---|---|
 | GET/POST | `/projects` | List/create projects |
-| GET/PATCH | `/projects/{id}` | Read/update project |
+| GET/PATCH/DELETE | `/projects/{id}` | Read/update/delete project |
 | GET | `/projects/{id}/board` | Board states and issues |
 | GET/POST | `/projects/{id}/milestones` | Milestones |
 | PATCH | `/projects/{id}/milestones/{milestone_id}` | Edit milestone details/status/date |
@@ -155,6 +155,7 @@ The response contains a `revise` run in `awaiting_approval` and a `continuation_
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/integrations` | List connections |
+| DELETE | `/integrations/{id}` | Delete a GitHub connection and its local repository/PR links |
 | GET | `/integrations/github/manifest` | Create GitHub App manifest |
 | GET | `/integrations/github/manifest/callback` | Manifest conversion callback |
 | GET | `/integrations/github/setup` | Installation callback |

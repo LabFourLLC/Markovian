@@ -593,6 +593,9 @@ export const changePassword = (currentPassword: string, newPassword: string) =>
 export const getIntegrations = () =>
   api<IntegrationConnection[]>("/api/v1/integrations");
 
+export const deleteIntegration = (connectionId: string) =>
+  api<void>(`/api/v1/integrations/${connectionId}`, { method: "DELETE" });
+
 export const createHuggingFaceConnection = (payload: {
   name: string;
   token: string;
@@ -712,6 +715,9 @@ export const updateProject = (
     method: "PATCH",
     body: JSON.stringify(payload),
   });
+
+export const deleteProject = (projectId: string) =>
+  api<void>(`/api/v1/projects/${projectId}`, { method: "DELETE" });
 
 export const getBoard = (projectId: string) =>
   api<Board>(`/api/v1/projects/${projectId}/board`);

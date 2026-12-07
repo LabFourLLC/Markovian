@@ -11,6 +11,7 @@ A private, Docker-first **project control center for software and data-science w
 - Workspace-scoped projects, milestones, deliverables, issues, workflow states, and activity
 - Dedicated Projects page with search/filtering and drag-and-drop project boards
 - Project views for boards, milestones, deliverables, repository links, and promoted experiment evidence
+- Project deletion and GitHub connection deletion with local dependent-record cleanup
 - Inline project status changes plus milestone/deliverable editing and status tracking
 - Issue detail pages with state, priority, estimate, milestone/deliverable links, artifacts, and agent runs
 - Issue creation, editing, deletion, and project-local issue numbers
@@ -283,7 +284,7 @@ This is a private-server development preview, not a hardened multi-tenant SaaS.
 - Model API keys are available to the runtime that calls the provider; GitHub push credentials are short-lived and used only by the executor.
 - Repository/issue/tool content is untrusted input. Prompt injection must not be able to expand tool permissions.
 - Plan/patch content currently lives in PostgreSQL; RustFS is provisioned for larger artifact payloads and future retention policies.
-- Rate limiting is process-local; multi-worker deployments need a shared limiter.
+- Rate limiting is process-local and session-scoped; multi-worker deployments need a shared limiter.
 - HF Jobs run on provider infrastructure, outside the local executor sandbox. Review scripts, volumes, output buckets, and budgets before approval.
 - Dataset/model volume revisions are pinned at approval, but the contents they reference and any uploaded output remain untrusted input.
 - Hardware costs are estimates until a provider-billing reconciliation source is available.

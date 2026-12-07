@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import time
 from collections import defaultdict, deque
 from collections.abc import Callable
+from http.cookies import SimpleCookie
 
 from starlette.datastructures import Headers
 from starlette.responses import JSONResponse
@@ -76,7 +78,21 @@ class RateLimitMiddleware:
             forwarded = headers.get("x-forwarded-for", "")
             if forwarded:
                 client_ip = forwarded.split(",", 1)[0].strip()
-        allowed = await self.limiter.allow(f"{category}:{client_ip}", limit=limit)
+        identity = f"ip:{client_ip}"
+        if category == "api":
+            # The browser reaches the API through the Next.js proxy, so an
+            # IP-only key would put every user in one bucket. Scope normal API
+            # traffic to the session cookie when one is present.
+            try:
+                cookies = SimpleCookie()
+                cookies.load(headers.get("cookie", ""))
+                morsel = cookies.get(settings.session_cookie_name)
+                if morsel and morsel.value:
+                    digest = hashlib.sha256(morsel.value.encode("utf-8")).hexdigest()
+                    identity = f"session:{digest}"
+            except Exception:
+                pass
+        allowed = await self.limiter.allow(f"{category}:{identity}", limit=limit)
         if not allowed:
             response = JSONResponse(
                 {"detail": "Rate limit exceeded"},

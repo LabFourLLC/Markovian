@@ -30,7 +30,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   deleteIssue,
   getBoard,
@@ -247,6 +247,14 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
   >("board");
   const [activeIssueId, setActiveIssueId] = useState<string | null>(null);
   const [showAgent, setShowAgent] = useState(false);
+
+  useEffect(() => {
+    const proposalId = new URLSearchParams(window.location.search).get("proposal");
+    if (proposalId) {
+      setReviewProposalId(proposalId);
+      setShowAgent(true);
+    }
+  }, []);
   const [reviewProposalId, setReviewProposalId] = useState<string | null>(null);
   const [issueState, setIssueState] = useState<string | null>(null);
   const [deletingIssue, setDeletingIssue] = useState<Issue | null>(null);

@@ -4,6 +4,8 @@
 
 ### Added
 
+- GitHub connection deletion and project deletion with dependent-record cleanup
+- Structured project-plan review with expandable component details and direct inbox deep links
 - Project status controls, milestone/deliverable editing, and in-project repository linking
 - Clickable board cards with a drag overlay and target-column highlighting
 - Grouped workspace navigation, project board/milestone/deliverable views, and issue editing
@@ -49,6 +51,7 @@
 
 ### Fixed
 
+- API rate limiting is session-scoped so proxied browser users do not share one IP bucket
 - Tool-invocation audit now accepts list-valued tool results instead of returning a 500
 - Read-only session checks no longer consume the strict login rate limit
 - Transient auth/rate-limit failures no longer render as a logout or missing auth configuration

@@ -1,11 +1,20 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, FlaskConical, Github, Link2, PlugZap, RefreshCw } from "lucide-react";
+import {
+  CheckCircle2,
+  FlaskConical,
+  Github,
+  Link2,
+  PlugZap,
+  RefreshCw,
+  Trash2,
+} from "lucide-react";
 import { useEffect, useState } from "react";
 import {
   createHuggingFaceConnection,
   createWandbConnection,
+  deleteIntegration,
   getGitHubManifest,
   getIntegrations,
   getProjects,
@@ -265,6 +274,7 @@ function ConnectionCard({
 }) {
   const queryClient = useQueryClient();
   const [showRepos, setShowRepos] = useState(false);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [projectId, setProjectId] = useState(projects[0]?.id ?? "");
   useEffect(() => {
     if (!projectId && projects[0]) setProjectId(projects[0].id);
@@ -283,6 +293,17 @@ function ConnectionCard({
   });
   const test = useMutation({
     mutationFn: () => testIntegration(connection.id),
+  });
+  const remove = useMutation({
+    mutationFn: () => deleteIntegration(connection.id),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["integrations"] }),
+        queryClient.invalidateQueries({ queryKey: ["project-resources"] }),
+        queryClient.invalidateQueries({ queryKey: ["repositories"] }),
+      ]);
+      setConfirmingDelete(false);
+    },
   });
   const isGitHub = connection.provider === "github";
 
@@ -365,6 +386,46 @@ function ConnectionCard({
           Finish configuring this provider to activate the connection.
         </p>
       )}
+      {isGitHub && canManage ? (
+        <div className="integration-delete-row">
+          <button
+            className="text-button danger"
+            onClick={() => setConfirmingDelete(true)}
+          >
+            <Trash2 size={13} /> Delete connection
+          </button>
+        </div>
+      ) : null}
+      {confirmingDelete ? (
+        <Modal title="Delete GitHub connection" onClose={() => setConfirmingDelete(false)}>
+          <div className="form">
+            <p className="auth-subtitle">
+              Delete <strong>{connection.name}</strong>? This removes its repository
+              links and synchronized pull-request records from the control center.
+              It does not uninstall the GitHub App from GitHub.
+            </p>
+            {remove.error ? <p className="error-text">{remove.error.message}</p> : null}
+            <footer className="form-actions">
+              <button
+                type="button"
+                className="button secondary"
+                onClick={() => setConfirmingDelete(false)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="button danger-button"
+                onClick={() => remove.mutate()}
+                disabled={remove.isPending}
+              >
+                <Trash2 size={14} />
+                {remove.isPending ? "Deleting…" : "Delete connection"}
+              </button>
+            </footer>
+          </div>
+        </Modal>
+      ) : null}
     </article>
   );
 }

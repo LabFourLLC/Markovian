@@ -79,7 +79,7 @@ Repository files, issues, PR comments, review comments, check output, dataset co
 
 - Single-worker recovery semantics; no multi-worker leases or HA.
 - The egress proxy is a domain allowlist, not a full TLS-inspection or data-loss-prevention system.
-- Rate limiting is process-local and should move to a shared store before multi-worker deployment.
+- Rate limiting is process-local and session-scoped and should move to a shared store before multi-worker deployment.
 - No central model-provider gateway; provider keys reach the runtime.
 - Plan/patch content currently lives in PostgreSQL; RustFS holds the artifact-storage role for larger payloads.
 - PR/check reconciliation and review-feedback continuation are verified against a live private repository; broader connector contract coverage remains.
