@@ -46,6 +46,14 @@ class MilestoneCreate(BaseModel):
     position: int = 0
 
 
+class MilestoneUpdate(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=240)
+    description: str | None = None
+    status: Literal["planned", "in_progress", "completed", "cancelled"] | None = None
+    due_date: date | None = None
+    position: int | None = None
+
+
 class MilestoneRead(ORMModel):
     id: uuid.UUID
     project_id: uuid.UUID
@@ -64,6 +72,15 @@ class DeliverableCreate(BaseModel):
     acceptance_criteria: str = ""
     milestone_id: uuid.UUID | None = None
     position: int = 0
+
+
+class DeliverableUpdate(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=240)
+    description: str | None = None
+    acceptance_criteria: str | None = None
+    status: Literal["planned", "in_progress", "completed", "cancelled"] | None = None
+    milestone_id: uuid.UUID | None = None
+    position: int | None = None
 
 
 class DeliverableRead(ORMModel):

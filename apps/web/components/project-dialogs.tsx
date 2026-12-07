@@ -5,7 +5,10 @@ import { useState, type FormEvent } from "react";
 import {
   createDeliverable,
   createMilestone,
+  updateDeliverable,
+  updateMilestone,
   updateProject,
+  type Deliverable,
   type Milestone,
   type Project,
 } from "@/lib/api";
@@ -79,24 +82,35 @@ export function ProjectEditDialog({
 export function MilestoneDialog({
   projectId,
   position,
+  milestone = null,
   onClose,
 }: {
   projectId: string;
   position: number;
+  milestone?: Milestone | null;
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
-  const [title, setTitle] = useState("");
-  const [description, setDescription] = useState("");
-  const [dueDate, setDueDate] = useState("");
+  const editing = Boolean(milestone);
+  const [title, setTitle] = useState(milestone?.title ?? "");
+  const [description, setDescription] = useState(milestone?.description ?? "");
+  const [status, setStatus] = useState(milestone?.status ?? "planned");
+  const [dueDate, setDueDate] = useState(milestone?.due_date ?? "");
   const mutation = useMutation({
     mutationFn: () =>
-      createMilestone(projectId, {
-        title,
-        description,
-        due_date: dueDate || null,
-        position,
-      }),
+      milestone
+        ? updateMilestone(projectId, milestone.id, {
+            title,
+            description,
+            status,
+            due_date: dueDate || null,
+          })
+        : createMilestone(projectId, {
+            title,
+            description,
+            due_date: dueDate || null,
+            position,
+          }),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["milestones", projectId] });
       onClose();
@@ -109,7 +123,7 @@ export function MilestoneDialog({
   }
 
   return (
-    <Modal title="Add milestone" onClose={onClose}>
+    <Modal title={editing ? "Edit milestone" : "Add milestone"} onClose={onClose}>
       <form className="form" onSubmit={submit}>
         <label>
           Title
@@ -129,21 +143,34 @@ export function MilestoneDialog({
             rows={4}
           />
         </label>
-        <label>
-          Target date
-          <input
-            type="date"
-            value={dueDate}
-            onChange={(event) => setDueDate(event.target.value)}
-          />
-        </label>
+        <div className="form-row two">
+          <label>
+            Status
+            <select value={status} onChange={(event) => setStatus(event.target.value)}>
+              <option value="planned">Planned</option>
+              <option value="in_progress">In progress</option>
+              <option value="completed">Completed</option>
+              <option value="cancelled">Cancelled</option>
+            </select>
+          </label>
+          <label>
+            Target date
+            <input
+              type="date"
+              value={dueDate}
+              onChange={(event) => setDueDate(event.target.value)}
+            />
+          </label>
+        </div>
         {mutation.error ? <p className="error-text">{mutation.error.message}</p> : null}
         <footer className="form-actions">
           <button type="button" className="button secondary" onClick={onClose}>
             Cancel
           </button>
           <button className="button primary" disabled={mutation.isPending || !title.trim()}>
-            {mutation.isPending ? "Adding…" : "Add milestone"}
+            {mutation.isPending
+              ? editing ? "Saving…" : "Adding…"
+              : editing ? "Save milestone" : "Add milestone"}
           </button>
         </footer>
       </form>
@@ -155,27 +182,41 @@ export function DeliverableDialog({
   projectId,
   milestones,
   position,
+  deliverable = null,
   onClose,
 }: {
   projectId: string;
   milestones: Milestone[];
   position: number;
+  deliverable?: Deliverable | null;
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
-  const [title, setTitle] = useState("");
-  const [description, setDescription] = useState("");
-  const [acceptanceCriteria, setAcceptanceCriteria] = useState("");
-  const [milestoneId, setMilestoneId] = useState("");
+  const editing = Boolean(deliverable);
+  const [title, setTitle] = useState(deliverable?.title ?? "");
+  const [description, setDescription] = useState(deliverable?.description ?? "");
+  const [acceptanceCriteria, setAcceptanceCriteria] = useState(
+    deliverable?.acceptance_criteria ?? "",
+  );
+  const [status, setStatus] = useState(deliverable?.status ?? "planned");
+  const [milestoneId, setMilestoneId] = useState(deliverable?.milestone_id ?? "");
   const mutation = useMutation({
     mutationFn: () =>
-      createDeliverable(projectId, {
-        title,
-        description,
-        acceptance_criteria: acceptanceCriteria,
-        milestone_id: milestoneId || null,
-        position,
-      }),
+      deliverable
+        ? updateDeliverable(projectId, deliverable.id, {
+            title,
+            description,
+            acceptance_criteria: acceptanceCriteria,
+            status,
+            milestone_id: milestoneId || null,
+          })
+        : createDeliverable(projectId, {
+            title,
+            description,
+            acceptance_criteria: acceptanceCriteria,
+            milestone_id: milestoneId || null,
+            position,
+          }),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["deliverables", projectId] });
       onClose();
@@ -188,7 +229,7 @@ export function DeliverableDialog({
   }
 
   return (
-    <Modal title="Add deliverable" onClose={onClose}>
+    <Modal title={editing ? "Edit deliverable" : "Add deliverable"} onClose={onClose}>
       <form className="form" onSubmit={submit}>
         <label>
           Title
@@ -200,17 +241,28 @@ export function DeliverableDialog({
             required
           />
         </label>
-        <label>
-          Milestone
-          <select value={milestoneId} onChange={(event) => setMilestoneId(event.target.value)}>
-            <option value="">No milestone</option>
-            {milestones.map((milestone) => (
-              <option value={milestone.id} key={milestone.id}>
-                {milestone.title}
-              </option>
-            ))}
-          </select>
-        </label>
+        <div className="form-row two">
+          <label>
+            Milestone
+            <select value={milestoneId} onChange={(event) => setMilestoneId(event.target.value)}>
+              <option value="">No milestone</option>
+              {milestones.map((milestone) => (
+                <option value={milestone.id} key={milestone.id}>
+                  {milestone.title}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Status
+            <select value={status} onChange={(event) => setStatus(event.target.value)}>
+              <option value="planned">Planned</option>
+              <option value="in_progress">In progress</option>
+              <option value="completed">Completed</option>
+              <option value="cancelled">Cancelled</option>
+            </select>
+          </label>
+        </div>
         <label>
           Description
           <textarea
@@ -234,7 +286,9 @@ export function DeliverableDialog({
             Cancel
           </button>
           <button className="button primary" disabled={mutation.isPending || !title.trim()}>
-            {mutation.isPending ? "Adding…" : "Add deliverable"}
+            {mutation.isPending
+              ? editing ? "Saving…" : "Adding…"
+              : editing ? "Save deliverable" : "Add deliverable"}
           </button>
         </footer>
       </form>

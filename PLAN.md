@@ -29,7 +29,7 @@ The repository is no longer an empty scaffold. It contains a working private-ser
 | Run Center and Inbox | Done | Browser-tested operations, SSE replay, usage/budget visibility, retry/cancel |
 | Hugging Face Jobs + W&B execution | Done | Live HF Job submitted from an agent-authored script commit; W&B metrics and result artifact verified |
 | Experiment suites | In progress | Suite implementation and deterministic tests complete; gated live smoke harness added; multi-job live validation remains |
-| Web experience | In progress | Grouped navigation, project board/milestone/deliverable views, issue editing, and guided experiment editors with advanced JSON fallback landed; broader UX polish continues |
+| Web experience | In progress | Grouped navigation, project status controls, editable milestones/deliverables, repository linking, clickable/drag-overlay boards, and guided experiment editors landed; broader UX polish continues |
 | Multi-worker leases/HA | Later | Single worker with startup recovery |
 | Production hardening | In progress | Egress/executor hardening, connector failure tests, eval harness, Playwright, and backup drills implemented; live evals and independent threat review remain |
 

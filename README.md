@@ -10,7 +10,8 @@ A private, Docker-first **project control center for software and data-science w
 
 - Workspace-scoped projects, milestones, deliverables, issues, workflow states, and activity
 - Dedicated Projects page with search/filtering and drag-and-drop project boards
-- Project views for boards, milestones, deliverables, and promoted experiment evidence
+- Project views for boards, milestones, deliverables, repository links, and promoted experiment evidence
+- Inline project status changes plus milestone/deliverable editing and status tracking
 - Issue detail pages with state, priority, estimate, milestone/deliverable links, artifacts, and agent runs
 - Issue creation, editing, deletion, and project-local issue numbers
 - Project Planner proposals that create milestones/deliverables/issues only after approval

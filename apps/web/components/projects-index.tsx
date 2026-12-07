@@ -1,14 +1,44 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowRight, FolderKanban, Plus, Search } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import { getProjects } from "@/lib/api";
+import { getProjects, updateProject, type Project } from "@/lib/api";
 import { NewProjectDialog } from "./new-project-dialog";
 import { Sidebar } from "./sidebar";
 
 const statusFilters = ["all", "active", "paused", "completed", "archived"];
+
+function ProjectStatusSelect({ project }: { project: Project }) {
+  const queryClient = useQueryClient();
+  const mutation = useMutation({
+    mutationFn: (status: string) => updateProject(project.id, { status }),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["projects"] }),
+        queryClient.invalidateQueries({ queryKey: ["board", project.id] }),
+      ]);
+    },
+  });
+  return (
+    <label className={`project-status-select ${project.status}`}>
+      <span className="sr-only">Status for {project.name}</span>
+      <select
+        value={project.status}
+        disabled={mutation.isPending}
+        onChange={(event) => mutation.mutate(event.target.value)}
+        aria-label={`Status for ${project.name}`}
+      >
+        <option value="active">Active</option>
+        <option value="paused">Paused</option>
+        <option value="completed">Completed</option>
+        <option value="archived">Archived</option>
+      </select>
+      {mutation.isError ? <small role="alert">Could not update</small> : null}
+    </label>
+  );
+}
 
 export function ProjectsIndex() {
   const [showNewProject, setShowNewProject] = useState(false);
@@ -98,18 +128,22 @@ export function ProjectsIndex() {
 
           <div className="project-grid projects-page-grid">
             {filtered.map((project) => (
-              <Link className="project-card" href={`/projects/${project.id}`} key={project.id}>
-                <div className="project-card-top">
-                  <span className="project-key">{project.key}</span>
-                  <span className={`status-pill ${project.status}`}>{project.status}</span>
-                </div>
-                <h3>{project.name}</h3>
-                <p>{project.description || "No description yet."}</p>
+              <article className="project-card" key={project.id}>
+                <Link className="project-card-link" href={`/projects/${project.id}`}>
+                  <div className="project-card-top">
+                    <span className="project-key">{project.key}</span>
+                    <span className={`status-pill ${project.status}`}>{project.status}</span>
+                  </div>
+                  <h3>{project.name}</h3>
+                  <p>{project.description || "No description yet."}</p>
+                </Link>
                 <footer>
-                  <span>Open control center</span>
-                  <ArrowRight size={16} />
+                  <ProjectStatusSelect project={project} />
+                  <Link className="project-open-link" href={`/projects/${project.id}`}>
+                    Open <ArrowRight size={15} />
+                  </Link>
                 </footer>
-              </Link>
+              </article>
             ))}
           </div>
         </div>

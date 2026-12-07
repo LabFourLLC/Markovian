@@ -4,6 +4,8 @@
 
 ### Added
 
+- Project status controls, milestone/deliverable editing, and in-project repository linking
+- Clickable board cards with a drag overlay and target-column highlighting
 - Grouped workspace navigation, project board/milestone/deliverable views, and issue editing
 - Guided experiment and suite editors with hardware/volume support and advanced JSON fallback
 - Project search/filtering, run context/agent filters, and a readable inbox with local read state

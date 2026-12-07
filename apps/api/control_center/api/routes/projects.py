@@ -19,10 +19,12 @@ from control_center.schemas import (
     BoardRead,
     DeliverableCreate,
     DeliverableRead,
+    DeliverableUpdate,
     IssuePullRequestSummary,
     IssueRead,
     MilestoneCreate,
     MilestoneRead,
+    MilestoneUpdate,
     ProjectCreate,
     ProjectRead,
     ProjectUpdate,
@@ -131,6 +133,33 @@ async def create_milestone(
     return milestone
 
 
+@router.patch(
+    "/{project_id}/milestones/{milestone_id}",
+    response_model=MilestoneRead,
+)
+async def update_milestone(
+    project_id: uuid.UUID,
+    milestone_id: uuid.UUID,
+    payload: MilestoneUpdate,
+    session: SessionDep,
+    context: ContextDep,
+) -> Milestone:
+    await get_project(session, context.workspace_id, project_id)
+    milestone = await session.scalar(
+        select(Milestone).where(
+            Milestone.id == milestone_id,
+            Milestone.project_id == project_id,
+        )
+    )
+    if milestone is None:
+        raise HTTPException(status_code=404, detail="Milestone not found")
+    for key, value in payload.model_dump(exclude_unset=True).items():
+        setattr(milestone, key, value)
+    await session.commit()
+    await session.refresh(milestone)
+    return milestone
+
+
 @router.get("/{project_id}/deliverables", response_model=list[DeliverableRead])
 async def list_deliverables(
     project_id: uuid.UUID,
@@ -172,6 +201,47 @@ async def create_deliverable(
             )
     deliverable = Deliverable(project_id=project_id, **payload.model_dump())
     session.add(deliverable)
+    await session.commit()
+    await session.refresh(deliverable)
+    return deliverable
+
+
+@router.patch(
+    "/{project_id}/deliverables/{deliverable_id}",
+    response_model=DeliverableRead,
+)
+async def update_deliverable(
+    project_id: uuid.UUID,
+    deliverable_id: uuid.UUID,
+    payload: DeliverableUpdate,
+    session: SessionDep,
+    context: ContextDep,
+) -> Deliverable:
+    await get_project(session, context.workspace_id, project_id)
+    deliverable = await session.scalar(
+        select(Deliverable).where(
+            Deliverable.id == deliverable_id,
+            Deliverable.project_id == project_id,
+        )
+    )
+    if deliverable is None:
+        raise HTTPException(status_code=404, detail="Deliverable not found")
+    changes = payload.model_dump(exclude_unset=True)
+    milestone_id = changes.get("milestone_id")
+    if milestone_id is not None:
+        milestone = await session.scalar(
+            select(Milestone).where(
+                Milestone.id == milestone_id,
+                Milestone.project_id == project_id,
+            )
+        )
+        if milestone is None:
+            raise HTTPException(
+                status_code=422,
+                detail="Milestone does not belong to project",
+            )
+    for key, value in changes.items():
+        setattr(deliverable, key, value)
     await session.commit()
     await session.refresh(deliverable)
     return deliverable

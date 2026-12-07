@@ -733,6 +733,22 @@ export const createMilestone = (
     body: JSON.stringify(payload),
   });
 
+export const updateMilestone = (
+  projectId: string,
+  milestoneId: string,
+  payload: {
+    title?: string;
+    description?: string;
+    status?: string;
+    due_date?: string | null;
+    position?: number;
+  },
+) =>
+  api<Milestone>(`/api/v1/projects/${projectId}/milestones/${milestoneId}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+
 export const getDeliverables = (projectId: string) =>
   api<Deliverable[]>(`/api/v1/projects/${projectId}/deliverables`);
 
@@ -750,6 +766,26 @@ export const createDeliverable = (
     method: "POST",
     body: JSON.stringify(payload),
   });
+
+export const updateDeliverable = (
+  projectId: string,
+  deliverableId: string,
+  payload: {
+    title?: string;
+    description?: string;
+    acceptance_criteria?: string;
+    status?: string;
+    milestone_id?: string | null;
+    position?: number;
+  },
+) =>
+  api<Deliverable>(
+    `/api/v1/projects/${projectId}/deliverables/${deliverableId}`,
+    {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    },
+  );
 
 export const createIssue = (
   projectId: string,

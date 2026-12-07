@@ -39,7 +39,9 @@ curl -c cookies.txt -X POST http://127.0.0.1:18000/api/v1/auth/login \
 | GET/PATCH | `/projects/{id}` | Read/update project |
 | GET | `/projects/{id}/board` | Board states and issues |
 | GET/POST | `/projects/{id}/milestones` | Milestones |
+| PATCH | `/projects/{id}/milestones/{milestone_id}` | Edit milestone details/status/date |
 | GET/POST | `/projects/{id}/deliverables` | Deliverables |
+| PATCH | `/projects/{id}/deliverables/{deliverable_id}` | Edit deliverable details/status/milestone |
 | GET/POST | `/projects/{id}/resources` | Linked repositories/resources |
 | DELETE | `/projects/{id}/resources/{link_id}` | Unlink resource |
 | POST | `/projects/{id}/issues` | Create issue |

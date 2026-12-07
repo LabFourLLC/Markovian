@@ -2,12 +2,16 @@
 
 import {
   DndContext,
+  DragOverlay,
   PointerSensor,
+  pointerWithin,
   useDraggable,
   useDroppable,
   useSensor,
   useSensors,
+  type DragCancelEvent,
   type DragEndEvent,
+  type DragStartEvent,
 } from "@dnd-kit/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -25,7 +29,8 @@ import {
   Trash2,
 } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { useRef, useState } from "react";
 import {
   deleteIssue,
   getBoard,
@@ -35,8 +40,10 @@ import {
   getProposals,
   updateIssue,
   type Board,
+  type Deliverable,
   type Issue,
   type IssuePullRequestSummary,
+  type Milestone,
   type WorkflowState,
 } from "@/lib/api";
 import { Modal } from "./modal";
@@ -47,6 +54,7 @@ import {
   MilestoneDialog,
   ProjectEditDialog,
 } from "./project-dialogs";
+import { ProjectRepositories } from "./project-repositories";
 import { Sidebar } from "./sidebar";
 
 function DeliverableEvidence({ deliverableId }: { deliverableId: string }) {
@@ -74,32 +82,21 @@ function DeliverableEvidence({ deliverableId }: { deliverableId: string }) {
   );
 }
 
-function IssueCard({
+function IssueCardDetails({
   issue,
   projectKey,
   pullRequest,
   onDelete,
+  interactive,
 }: {
   issue: Issue;
   projectKey: string;
   pullRequest?: IssuePullRequestSummary;
-  onDelete: (issue: Issue) => void;
+  onDelete?: (issue: Issue) => void;
+  interactive: boolean;
 }) {
-  const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({
-    id: issue.id,
-  });
   return (
-    <article
-      className={`issue-card ${isDragging ? "dragging" : ""}`}
-      ref={setNodeRef}
-      style={{
-        transform: transform
-          ? `translate3d(${transform.x}px, ${transform.y}px, 0)`
-          : undefined,
-      }}
-      {...listeners}
-      {...attributes}
-    >
+    <>
       <div className="issue-card-meta">
         <span>{projectKey}-{issue.number}</span>
         {issue.priority !== "none" ? (
@@ -119,27 +116,82 @@ function IssueCard({
           </span>
         ) : null}
         {issue.estimate !== null ? <small>{issue.estimate} pt</small> : <small>No estimate</small>}
-        <Link
-          className="issue-open"
-          href={`/projects/${issue.project_id}/issues/${issue.id}`}
-          aria-label={`Open ${projectKey}-${issue.number}`}
-          onPointerDown={(event) => event.stopPropagation()}
-        >
-          <ArrowUpRight size={12} />
-        </Link>
-        <button
-          type="button"
-          className="issue-delete"
-          aria-label={`Delete ${projectKey}-${issue.number}`}
-          onPointerDown={(event) => event.stopPropagation()}
-          onClick={(event) => {
-            event.stopPropagation();
-            onDelete(issue);
-          }}
-        >
-          <Trash2 size={12} />
-        </button>
+        {interactive ? (
+          <>
+            <Link
+              className="issue-open"
+              href={`/projects/${issue.project_id}/issues/${issue.id}`}
+              aria-label={`Open ${projectKey}-${issue.number}`}
+              onPointerDown={(event) => event.stopPropagation()}
+            >
+              <ArrowUpRight size={12} />
+            </Link>
+            <button
+              type="button"
+              className="issue-delete"
+              aria-label={`Delete ${projectKey}-${issue.number}`}
+              onPointerDown={(event) => event.stopPropagation()}
+              onClick={(event) => {
+                event.stopPropagation();
+                onDelete?.(issue);
+              }}
+            >
+              <Trash2 size={12} />
+            </button>
+          </>
+        ) : null}
       </footer>
+    </>
+  );
+}
+
+function IssueCard({
+  issue,
+  projectKey,
+  pullRequest,
+  onDelete,
+}: {
+  issue: Issue;
+  projectKey: string;
+  pullRequest?: IssuePullRequestSummary;
+  onDelete: (issue: Issue) => void;
+}) {
+  const router = useRouter();
+  const pointerStart = useRef<{ x: number; y: number } | null>(null);
+  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
+    id: issue.id,
+  });
+  return (
+    <article
+      className={`issue-card ${isDragging ? "dragging" : ""}`}
+      ref={setNodeRef}
+      style={{ opacity: isDragging ? 0.35 : 1 }}
+      {...listeners}
+      {...attributes}
+      onPointerDownCapture={(event) => {
+        pointerStart.current = { x: event.clientX, y: event.clientY };
+      }}
+      onClick={(event) => {
+        if (event.defaultPrevented) return;
+        const target = event.target as HTMLElement;
+        if (target.closest("a, button")) return;
+        const start = pointerStart.current;
+        if (
+          start &&
+          Math.hypot(event.clientX - start.x, event.clientY - start.y) > 6
+        ) {
+          return;
+        }
+        router.push(`/projects/${issue.project_id}/issues/${issue.id}`);
+      }}
+    >
+      <IssueCardDetails
+        issue={issue}
+        projectKey={projectKey}
+        pullRequest={pullRequest}
+        onDelete={onDelete}
+        interactive
+      />
     </article>
   );
 }
@@ -190,14 +242,19 @@ function BoardColumn({
 
 export function ProjectWorkspace({ projectId }: { projectId: string }) {
   const queryClient = useQueryClient();
-  const [view, setView] = useState<"board" | "milestones" | "deliverables">("board");
+  const [view, setView] = useState<
+    "board" | "milestones" | "deliverables" | "repositories"
+  >("board");
+  const [activeIssueId, setActiveIssueId] = useState<string | null>(null);
   const [showAgent, setShowAgent] = useState(false);
   const [reviewProposalId, setReviewProposalId] = useState<string | null>(null);
   const [issueState, setIssueState] = useState<string | null>(null);
   const [deletingIssue, setDeletingIssue] = useState<Issue | null>(null);
   const [editingProject, setEditingProject] = useState(false);
   const [showMilestone, setShowMilestone] = useState(false);
+  const [editingMilestone, setEditingMilestone] = useState<Milestone | null>(null);
   const [showDeliverable, setShowDeliverable] = useState(false);
+  const [editingDeliverable, setEditingDeliverable] = useState<Deliverable | null>(null);
   const [notice, setNotice] = useState("");
   const board = useQuery({ queryKey: ["board", projectId], queryFn: () => getBoard(projectId) });
   const milestones = useQuery({
@@ -252,12 +309,21 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
     onSettled: () => queryClient.invalidateQueries({ queryKey: ["board", projectId] }),
   });
 
+  function dragStart(event: DragStartEvent) {
+    setActiveIssueId(String(event.active.id));
+  }
+
   function dragEnd(event: DragEndEvent) {
+    setActiveIssueId(null);
     const issueId = String(event.active.id);
     const stateId = event.over ? String(event.over.id) : null;
     const issue = board.data?.issues.find((candidate) => candidate.id === issueId);
     if (!stateId || !issue || issue.state_id === stateId) return;
     moveIssue.mutate({ issueId, stateId });
+  }
+
+  function dragCancel(_event: DragCancelEvent) {
+    setActiveIssueId(null);
   }
 
   if (board.isLoading) {
@@ -271,6 +337,9 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
   const completed = issues.filter((issue) =>
     states.find((state) => state.id === issue.state_id)?.category === "completed",
   ).length;
+  const activeIssue = activeIssueId
+    ? issues.find((issue) => issue.id === activeIssueId) ?? null
+    : null;
 
   return (
     <div className="app-shell">
@@ -281,7 +350,13 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
             <Link className="back-link" href="/"><ArrowLeft size={16} /></Link>
             <div>
               <div className="breadcrumbs">
-                {project.key} / {view === "board" ? "Board" : view === "milestones" ? "Milestones" : "Deliverables"}
+                {project.key} / {view === "board"
+                  ? "Board"
+                  : view === "milestones"
+                    ? "Milestones"
+                    : view === "deliverables"
+                      ? "Deliverables"
+                      : "Repositories"}
               </div>
               <h1>{project.name}</h1>
             </div>
@@ -342,6 +417,14 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
             <PackageCheck size={14} /> Deliverables
             <span className="tab-count">{deliverables.data?.length ?? 0}</span>
           </button>
+          <button
+            role="tab"
+            aria-selected={view === "repositories"}
+            className={view === "repositories" ? "active" : ""}
+            onClick={() => setView("repositories")}
+          >
+            <GitPullRequest size={14} /> Repositories
+          </button>
         </div>
 
         {notice ? <div className="notice">{notice}<button onClick={() => setNotice("")}>Dismiss</button></div> : null}
@@ -369,7 +452,13 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
               </div>
             ) : null}
 
-            <DndContext sensors={sensors} onDragEnd={dragEnd}>
+            <DndContext
+              sensors={sensors}
+              collisionDetection={pointerWithin}
+              onDragStart={dragStart}
+              onDragEnd={dragEnd}
+              onDragCancel={dragCancel}
+            >
               <div className="board">
                 {states.map((state) => (
                   <BoardColumn
@@ -383,6 +472,20 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
                   />
                 ))}
               </div>
+              <DragOverlay dropAnimation={null}>
+                {activeIssue ? (
+                  <article className="issue-card drag-overlay-card">
+                    <IssueCardDetails
+                      issue={activeIssue}
+                      projectKey={project.key}
+                      pullRequest={board.data.pull_requests?.find(
+                        (pullRequest) => pullRequest.issue_id === activeIssue.id,
+                      )}
+                      interactive={false}
+                    />
+                  </article>
+                ) : null}
+              </DragOverlay>
             </DndContext>
           </>
         ) : null}
@@ -416,6 +519,12 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
                       <span>
                         {deliverables.data?.filter((item) => item.milestone_id === milestone.id).length ?? 0} deliverables
                       </span>
+                      <button
+                        className="text-button"
+                        onClick={() => setEditingMilestone(milestone)}
+                      >
+                        <Pencil size={12} /> Edit
+                      </button>
                     </footer>
                   </article>
                 ))}
@@ -431,6 +540,10 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
               </div>
             )}
           </section>
+        ) : null}
+
+        {view === "repositories" ? (
+          <ProjectRepositories projectId={projectId} />
         ) : null}
 
         {view === "deliverables" ? (
@@ -468,6 +581,12 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
                       <span>
                         {milestones.data?.find((item) => item.id === deliverable.milestone_id)?.title ?? "No milestone"}
                       </span>
+                      <button
+                        className="text-button"
+                        onClick={() => setEditingDeliverable(deliverable)}
+                      >
+                        <Pencil size={12} /> Edit
+                      </button>
                     </footer>
                   </article>
                 ))}
@@ -502,6 +621,23 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
           milestones={milestones.data ?? []}
           position={deliverables.data?.length ?? 0}
           onClose={() => setShowDeliverable(false)}
+        />
+      ) : null}
+      {editingMilestone ? (
+        <MilestoneDialog
+          projectId={projectId}
+          position={milestones.data?.length ?? 0}
+          milestone={editingMilestone}
+          onClose={() => setEditingMilestone(null)}
+        />
+      ) : null}
+      {editingDeliverable ? (
+        <DeliverableDialog
+          projectId={projectId}
+          milestones={milestones.data ?? []}
+          position={deliverables.data?.length ?? 0}
+          deliverable={editingDeliverable}
+          onClose={() => setEditingDeliverable(null)}
         />
       ) : null}
 
