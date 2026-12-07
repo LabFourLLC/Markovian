@@ -704,14 +704,52 @@ export const createProject = (payload: {
   description: string;
 }) => api<Project>("/api/v1/projects", { method: "POST", body: JSON.stringify(payload) });
 
+export const updateProject = (
+  projectId: string,
+  payload: { name?: string; description?: string; status?: string },
+) =>
+  api<Project>(`/api/v1/projects/${projectId}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+
 export const getBoard = (projectId: string) =>
   api<Board>(`/api/v1/projects/${projectId}/board`);
 
 export const getMilestones = (projectId: string) =>
   api<Milestone[]>(`/api/v1/projects/${projectId}/milestones`);
 
+export const createMilestone = (
+  projectId: string,
+  payload: {
+    title: string;
+    description: string;
+    due_date: string | null;
+    position: number;
+  },
+) =>
+  api<Milestone>(`/api/v1/projects/${projectId}/milestones`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
 export const getDeliverables = (projectId: string) =>
   api<Deliverable[]>(`/api/v1/projects/${projectId}/deliverables`);
+
+export const createDeliverable = (
+  projectId: string,
+  payload: {
+    title: string;
+    description: string;
+    acceptance_criteria: string;
+    milestone_id: string | null;
+    position: number;
+  },
+) =>
+  api<Deliverable>(`/api/v1/projects/${projectId}/deliverables`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
 
 export const createIssue = (
   projectId: string,
@@ -719,6 +757,8 @@ export const createIssue = (
     title: string;
     description: string;
     state_id?: string;
+    milestone_id?: string | null;
+    deliverable_id?: string | null;
     priority: string;
     estimate: number | null;
   },

@@ -16,7 +16,10 @@ import {
   Bot,
   CheckCircle2,
   Circle,
+  Flag,
   GitPullRequest,
+  PackageCheck,
+  Pencil,
   Plus,
   Target,
   Trash2,
@@ -26,6 +29,7 @@ import { useState } from "react";
 import {
   deleteIssue,
   getBoard,
+  getDeliverableArtifacts,
   getDeliverables,
   getMilestones,
   getProposals,
@@ -38,7 +42,37 @@ import {
 import { Modal } from "./modal";
 import { AgentDock } from "./agent-dock";
 import { IssueDialog } from "./issue-dialog";
+import {
+  DeliverableDialog,
+  MilestoneDialog,
+  ProjectEditDialog,
+} from "./project-dialogs";
 import { Sidebar } from "./sidebar";
+
+function DeliverableEvidence({ deliverableId }: { deliverableId: string }) {
+  const artifacts = useQuery({
+    queryKey: ["deliverable-artifacts", deliverableId],
+    queryFn: () => getDeliverableArtifacts(deliverableId),
+  });
+  if (!artifacts.data?.length) return null;
+  return (
+    <div className="deliverable-evidence">
+      <strong>Promoted evidence</strong>
+      {artifacts.data.map((artifact) => (
+        <a
+          key={artifact.id}
+          href={artifact.uri || undefined}
+          target={artifact.uri ? "_blank" : undefined}
+          rel="noreferrer"
+          title={artifact.content || artifact.name}
+        >
+          <PackageCheck size={12} />
+          <span>{artifact.name}</span>
+        </a>
+      ))}
+    </div>
+  );
+}
 
 function IssueCard({
   issue,
@@ -156,10 +190,14 @@ function BoardColumn({
 
 export function ProjectWorkspace({ projectId }: { projectId: string }) {
   const queryClient = useQueryClient();
+  const [view, setView] = useState<"board" | "milestones" | "deliverables">("board");
   const [showAgent, setShowAgent] = useState(false);
   const [reviewProposalId, setReviewProposalId] = useState<string | null>(null);
   const [issueState, setIssueState] = useState<string | null>(null);
   const [deletingIssue, setDeletingIssue] = useState<Issue | null>(null);
+  const [editingProject, setEditingProject] = useState(false);
+  const [showMilestone, setShowMilestone] = useState(false);
+  const [showDeliverable, setShowDeliverable] = useState(false);
   const [notice, setNotice] = useState("");
   const board = useQuery({ queryKey: ["board", projectId], queryFn: () => getBoard(projectId) });
   const milestones = useQuery({
@@ -242,11 +280,16 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
           <div className="project-heading">
             <Link className="back-link" href="/"><ArrowLeft size={16} /></Link>
             <div>
-              <div className="breadcrumbs">{project.key} / Board</div>
+              <div className="breadcrumbs">
+                {project.key} / {view === "board" ? "Board" : view === "milestones" ? "Milestones" : "Deliverables"}
+              </div>
               <h1>{project.name}</h1>
             </div>
           </div>
           <div className="topbar-actions">
+            <button className="button secondary" onClick={() => setEditingProject(true)}>
+              <Pencil size={15} /> Edit
+            </button>
             <button
               className="button secondary"
               onClick={() => {
@@ -268,49 +311,199 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
             <span><Circle size={14} /> {issues.length} issues</span>
             <span><CheckCircle2 size={14} /> {completed} completed</span>
             <span><Target size={14} /> {milestones.data?.length ?? 0} milestones</span>
-<span><CheckCircle2 size={14} /> {deliverables.data?.length ?? 0} deliverables</span>
+            <span><PackageCheck size={14} /> {deliverables.data?.length ?? 0} deliverables</span>
           </div>
+        </div>
+
+        <div className="project-tabs" role="tablist" aria-label="Project views">
+          <button
+            role="tab"
+            aria-selected={view === "board"}
+            className={view === "board" ? "active" : ""}
+            onClick={() => setView("board")}
+          >
+            <Circle size={14} /> Board
+          </button>
+          <button
+            role="tab"
+            aria-selected={view === "milestones"}
+            className={view === "milestones" ? "active" : ""}
+            onClick={() => setView("milestones")}
+          >
+            <Target size={14} /> Milestones
+            <span className="tab-count">{milestones.data?.length ?? 0}</span>
+          </button>
+          <button
+            role="tab"
+            aria-selected={view === "deliverables"}
+            className={view === "deliverables" ? "active" : ""}
+            onClick={() => setView("deliverables")}
+          >
+            <PackageCheck size={14} /> Deliverables
+            <span className="tab-count">{deliverables.data?.length ?? 0}</span>
+          </button>
         </div>
 
         {notice ? <div className="notice">{notice}<button onClick={() => setNotice("")}>Dismiss</button></div> : null}
 
-        {pendingProposals.data?.length ? (
-          <div className="proposal-banner">
-            <div>
-              <strong>Agent plan ready for review</strong>
-              <span>
-                {pendingProposals.data.length} pending proposal
-                {pendingProposals.data.length === 1 ? "" : "s"}. Nothing is created until you approve.
-              </span>
-            </div>
-            <button
-              className="button primary"
-              onClick={() => {
-                setReviewProposalId(pendingProposals.data[0].id);
-                setShowAgent(true);
-              }}
-            >
-              Review plan
-            </button>
-          </div>
+        {view === "board" ? (
+          <>
+            {pendingProposals.data?.length ? (
+              <div className="proposal-banner">
+                <div>
+                  <strong>Agent plan ready for review</strong>
+                  <span>
+                    {pendingProposals.data.length} pending proposal
+                    {pendingProposals.data.length === 1 ? "" : "s"}. Nothing is created until you approve.
+                  </span>
+                </div>
+                <button
+                  className="button primary"
+                  onClick={() => {
+                    setReviewProposalId(pendingProposals.data[0].id);
+                    setShowAgent(true);
+                  }}
+                >
+                  Review plan
+                </button>
+              </div>
+            ) : null}
+
+            <DndContext sensors={sensors} onDragEnd={dragEnd}>
+              <div className="board">
+                {states.map((state) => (
+                  <BoardColumn
+                    key={state.id}
+                    state={state}
+                    projectKey={project.key}
+                    issues={issues.filter((issue) => issue.state_id === state.id)}
+                    pullRequests={board.data.pull_requests ?? []}
+                    onAdd={() => setIssueState(state.id)}
+                    onDeleteIssue={setDeletingIssue}
+                  />
+                ))}
+              </div>
+            </DndContext>
+          </>
         ) : null}
 
-        <DndContext sensors={sensors} onDragEnd={dragEnd}>
-          <div className="board">
-            {states.map((state) => (
-              <BoardColumn
-                key={state.id}
-                state={state}
-                projectKey={project.key}
-                issues={issues.filter((issue) => issue.state_id === state.id)}
-                pullRequests={board.data.pull_requests ?? []}
-                onAdd={() => setIssueState(state.id)}
-                onDeleteIssue={setDeletingIssue}
-              />
-            ))}
-          </div>
-        </DndContext>
+        {view === "milestones" ? (
+          <section className="project-collection">
+            <div className="section-heading">
+              <div>
+                <p className="eyebrow">Plan</p>
+                <h2>Milestones</h2>
+                <p className="section-copy">
+                  Group deliverables and issues into meaningful delivery checkpoints.
+                </p>
+              </div>
+              <button className="button primary" onClick={() => setShowMilestone(true)}>
+                <Plus size={15} /> Add milestone
+              </button>
+            </div>
+            {milestones.data?.length ? (
+              <div className="collection-grid">
+                {milestones.data.map((milestone) => (
+                  <article className="collection-card" key={milestone.id}>
+                    <div className="collection-card-top">
+                      <span className="collection-icon"><Flag size={16} /></span>
+                      <span className={`status-pill ${milestone.status}`}>{milestone.status}</span>
+                    </div>
+                    <h3>{milestone.title}</h3>
+                    <p>{milestone.description || "No description yet."}</p>
+                    <footer>
+                      <span>{milestone.due_date ? `Due ${milestone.due_date}` : "No target date"}</span>
+                      <span>
+                        {deliverables.data?.filter((item) => item.milestone_id === milestone.id).length ?? 0} deliverables
+                      </span>
+                    </footer>
+                  </article>
+                ))}
+              </div>
+            ) : (
+              <div className="empty-card">
+                <Target size={26} />
+                <h3>No milestones yet</h3>
+                <p>Create a milestone or ask the Project Planner to propose a delivery plan.</p>
+                <button className="button primary" onClick={() => setShowMilestone(true)}>
+                  Add milestone
+                </button>
+              </div>
+            )}
+          </section>
+        ) : null}
+
+        {view === "deliverables" ? (
+          <section className="project-collection">
+            <div className="section-heading">
+              <div>
+                <p className="eyebrow">Outcomes</p>
+                <h2>Deliverables</h2>
+                <p className="section-copy">
+                  Track acceptance criteria and the evidence attached to each outcome.
+                </p>
+              </div>
+              <button className="button primary" onClick={() => setShowDeliverable(true)}>
+                <Plus size={15} /> Add deliverable
+              </button>
+            </div>
+            {deliverables.data?.length ? (
+              <div className="collection-grid">
+                {deliverables.data.map((deliverable) => (
+                  <article className="collection-card" key={deliverable.id}>
+                    <div className="collection-card-top">
+                      <span className="collection-icon"><PackageCheck size={16} /></span>
+                      <span className={`status-pill ${deliverable.status}`}>{deliverable.status}</span>
+                    </div>
+                    <h3>{deliverable.title}</h3>
+                    <p>{deliverable.description || "No description yet."}</p>
+                    {deliverable.acceptance_criteria ? (
+                      <div className="acceptance-criteria">
+                        <strong>Acceptance criteria</strong>
+                        <p>{deliverable.acceptance_criteria}</p>
+                      </div>
+                    ) : null}
+                    <DeliverableEvidence deliverableId={deliverable.id} />
+                    <footer>
+                      <span>
+                        {milestones.data?.find((item) => item.id === deliverable.milestone_id)?.title ?? "No milestone"}
+                      </span>
+                    </footer>
+                  </article>
+                ))}
+              </div>
+            ) : (
+              <div className="empty-card">
+                <PackageCheck size={26} />
+                <h3>No deliverables yet</h3>
+                <p>Create a deliverable to define what “done” means for this project.</p>
+                <button className="button primary" onClick={() => setShowDeliverable(true)}>
+                  Add deliverable
+                </button>
+              </div>
+            )}
+          </section>
+        ) : null}
       </main>
+
+      {editingProject ? (
+        <ProjectEditDialog project={project} onClose={() => setEditingProject(false)} />
+      ) : null}
+      {showMilestone ? (
+        <MilestoneDialog
+          projectId={projectId}
+          position={milestones.data?.length ?? 0}
+          onClose={() => setShowMilestone(false)}
+        />
+      ) : null}
+      {showDeliverable ? (
+        <DeliverableDialog
+          projectId={projectId}
+          milestones={milestones.data ?? []}
+          position={deliverables.data?.length ?? 0}
+          onClose={() => setShowDeliverable(false)}
+        />
+      ) : null}
 
       {showAgent ? (
         <AgentDock
@@ -335,6 +528,8 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
           projectId={projectId}
           states={states}
           defaultStateId={issueState}
+          milestones={milestones.data ?? []}
+          deliverables={deliverables.data ?? []}
           onClose={() => setIssueState(null)}
         />
       ) : null}

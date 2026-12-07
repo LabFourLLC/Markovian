@@ -30,6 +30,10 @@ import {
   type ExperimentSpec,
   type ExternalJob,
 } from "@/lib/api";
+import {
+  ExperimentSpecForm,
+  normalizeExperimentSpec,
+} from "./experiment-spec-form";
 import { Modal } from "./modal";
 import { ExperimentSuitePanel } from "./experiment-suites";
 
@@ -192,6 +196,30 @@ export function ExperimentPanel({
           </button>
         </div>
       </div>
+      {hfConnections.length || wandbConnections.length ? (
+        <div className="connection-bar">
+          <label>
+            Hugging Face connection
+            <select value={selectedHf} onChange={(event) => setSelectedHf(event.target.value)}>
+              {hfConnections.map((connection) => (
+                <option value={connection.id} key={connection.id}>{connection.name}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            W&amp;B connection
+            <select
+              value={selectedWandb}
+              onChange={(event) => setSelectedWandb(event.target.value)}
+            >
+              <option value="">Use job default</option>
+              {wandbConnections.map((connection) => (
+                <option value={connection.id} key={connection.id}>{connection.name}</option>
+              ))}
+            </select>
+          </label>
+        </div>
+      ) : null}
       {draft.error ? <p className="error-text">{draft.error.message}</p> : null}
       {draftRunId ? <p className="muted-copy">Experimenter is drafting a specification…</p> : null}
       {!hfConnections.length ? (
@@ -208,48 +236,78 @@ export function ExperimentPanel({
         </div>
       ) : null}
       <div className="experiment-list">
-        {specs.map((spec) => (
-          <article className="experiment-card" key={spec.id}>
-            <div>
-              <strong>{spec.name}</strong>
-              <small>
-                {String(spec.artifact_metadata.source_type ?? "experiment")} · {spec.approval_status}
-              </small>
-            </div>
-            <div className="experiment-actions">
-              <button className="text-button" onClick={() => setEditingSpec(spec)}>
-                Edit JSON
-              </button>
-              {spec.approval_status === "draft" ? (
-                <>
-                  <button
-                    className="button secondary"
-                    onClick={() => decide.mutate({ artifactId: spec.id, decision: "reject" })}
-                    disabled={decide.isPending}
-                  >
-                    <XCircle size={13} /> Reject
+        {specs.map((spec) => {
+          const parsed = parseSpec(spec.content);
+          const history = Array.isArray(spec.artifact_metadata.approval_history)
+            ? (spec.artifact_metadata.approval_history as Array<Record<string, unknown>>)
+            : [];
+          return (
+            <article className="experiment-card" key={spec.id}>
+              <div className="experiment-card-row">
+                <div>
+                  <strong>{spec.name}</strong>
+                  <small>
+                    {String(spec.artifact_metadata.source_type ?? "experiment")} · {spec.approval_status}
+                  </small>
+                </div>
+                <div className="experiment-actions">
+                  <button className="text-button" onClick={() => setEditingSpec(spec)}>
+                    Edit
                   </button>
-                  <button
-                    className="button primary"
-                    onClick={() => decide.mutate({ artifactId: spec.id, decision: "approve" })}
-                    disabled={decide.isPending}
-                  >
-                    <CheckCircle2 size={13} /> Approve
-                  </button>
-                </>
+                  {spec.approval_status === "draft" ? (
+                    <>
+                      <button
+                        className="button secondary"
+                        onClick={() => decide.mutate({ artifactId: spec.id, decision: "reject" })}
+                        disabled={decide.isPending}
+                      >
+                        <XCircle size={13} /> Reject
+                      </button>
+                      <button
+                        className="button primary"
+                        onClick={() => decide.mutate({ artifactId: spec.id, decision: "approve" })}
+                        disabled={decide.isPending}
+                      >
+                        <CheckCircle2 size={13} /> Approve
+                      </button>
+                    </>
+                  ) : null}
+                  {spec.approval_status === "approved" ? (
+                    <button
+                      className="button primary"
+                      onClick={() => submit.mutate(spec.id)}
+                      disabled={submit.isPending || !hfConnections.length}
+                    >
+                      <Play size={13} /> Submit job
+                    </button>
+                  ) : null}
+                </div>
+              </div>
+              {parsed ? (
+                <details className="spec-details">
+                  <summary>Review specification</summary>
+                  <SpecSummary spec={parsed} repositories={resources.data ?? []} />
+                  {history.length ? (
+                    <div className="approval-history">
+                      <strong>Decision history</strong>
+                      {history.map((entry, index) => (
+                        <div key={index}>
+                          <span>{String(entry.decision ?? "decision")}</span>
+                          <small>
+                            {entry.created_at
+                              ? new Date(String(entry.created_at)).toLocaleString()
+                              : ""}
+                            {entry.note ? ` · ${String(entry.note)}` : ""}
+                          </small>
+                        </div>
+                      ))}
+                    </div>
+                  ) : null}
+                </details>
               ) : null}
-              {spec.approval_status === "approved" ? (
-                <button
-                  className="button primary"
-                  onClick={() => submit.mutate(spec.id)}
-                  disabled={submit.isPending || !hfConnections.length}
-                >
-                  <Play size={13} /> Submit job
-                </button>
-              ) : null}
-            </div>
-          </article>
-        ))}
+            </article>
+          );
+        })}
       </div>
       {submit.error ? <p className="error-text">{submit.error.message}</p> : null}
 
@@ -270,9 +328,9 @@ export function ExperimentPanel({
 
       {showCreate ? (
         <ExperimentDialog
-          projectId={projectId}
           issueId={issueId}
           repositories={resources.data ?? []}
+          hfConnectionId={selectedHf || undefined}
           onClose={() => setShowCreate(false)}
           onCreated={() => {
             queryClient.invalidateQueries({ queryKey: ["artifacts", issueId] });
@@ -283,6 +341,8 @@ export function ExperimentPanel({
       {editingSpec ? (
         <EditSpecDialog
           artifact={editingSpec}
+          repositories={resources.data ?? []}
+          hfConnectionId={selectedHf || undefined}
           onClose={() => setEditingSpec(null)}
           onSaved={() => {
             queryClient.invalidateQueries({ queryKey: ["artifacts", issueId] });
@@ -296,15 +356,97 @@ export function ExperimentPanel({
   );
 }
 
+function parseSpec(content: string): ExperimentSpec | null {
+  try {
+    return JSON.parse(content) as ExperimentSpec;
+  } catch {
+    return null;
+  }
+}
+
+function SpecSummary({
+  spec: rawSpec,
+  repositories,
+}: {
+  spec: ExperimentSpec;
+  repositories: Array<{ resource: { id: string; name: string } }>;
+}) {
+  const spec = normalizeExperimentSpec(rawSpec);
+  const repository = repositories.find(
+    (link) => link.resource.id === spec.source.repository_id,
+  );
+  return (
+    <div className="spec-summary">
+      <div>
+        <span>Source</span>
+        <strong>
+          {spec.source.type === "github" ? "GitHub script" : "Inline script"}
+          {repository ? ` · ${repository.resource.name}` : ""}
+        </strong>
+        <small>
+          {spec.source.script_path} · {spec.source.ref}
+          {spec.source.resolved_commit_sha
+            ? ` · ${spec.source.resolved_commit_sha.slice(0, 10)}`
+            : ""}
+        </small>
+      </div>
+      <div>
+        <span>Runtime</span>
+        <strong>{spec.runtime.flavor}</strong>
+        <small>
+          {spec.runtime.image} · {spec.runtime.timeout_seconds}s timeout
+        </small>
+      </div>
+      <div>
+        <span>Volumes</span>
+        <strong>{spec.volumes.length}</strong>
+        <small>
+          {spec.volumes.length
+            ? spec.volumes.map((volume) => `${volume.type}:${volume.mount_path}`).join(", ")
+            : "No external inputs or outputs"}
+        </small>
+      </div>
+      <div>
+        <span>Tracking</span>
+        <strong>
+          {spec.tracking.enabled
+            ? `${spec.tracking.entity || "default"}/${spec.tracking.project || "default"}`
+            : "Disabled"}
+        </strong>
+        <small>{spec.tracking.run_name || "Provider-generated run name"}</small>
+      </div>
+      <div>
+        <span>Budget</span>
+        <strong>
+          {spec.budget.max_cost_usd > 0
+            ? `$${spec.budget.max_cost_usd.toFixed(2)}`
+            : "Unlimited"}
+        </strong>
+        <small>Estimated hardware cost is checked before submission.</small>
+      </div>
+    </div>
+  );
+}
+
 function EditSpecDialog({
   artifact,
+  repositories,
+  hfConnectionId,
   onClose,
   onSaved,
 }: {
   artifact: Artifact;
+  repositories: Array<{ resource: { id: string; name: string } }>;
+  hfConnectionId?: string;
   onClose: () => void;
   onSaved: () => void;
 }) {
+  const parsed = parseSpec(artifact.content);
+  const initial = parsed ? normalizeExperimentSpec(parsed) : null;
+  const [mode, setMode] = useState<"guided" | "json">(initial ? "guided" : "json");
+  const [spec, setSpec] = useState<ExperimentSpec>(
+    initial ?? defaultSpec(artifact.name),
+  );
   const [content, setContent] = useState(() => {
     try {
       return JSON.stringify(JSON.parse(artifact.content), null, 2);
@@ -312,22 +454,73 @@ function EditSpecDialog({
       return artifact.content;
     }
   });
+  const [parseError, setParseError] = useState("");
   const save = useMutation({
-    mutationFn: () => updateArtifact(artifact.id, { content }),
+    mutationFn: () =>
+      updateArtifact(artifact.id, {
+        content: mode === "guided" ? JSON.stringify(spec) : content,
+      }),
     onSuccess: onSaved,
   });
+
+  function switchMode(next: "guided" | "json") {
+    if (next === mode) return;
+    if (next === "json") {
+      setContent(JSON.stringify(spec, null, 2));
+      setParseError("");
+    } else {
+      try {
+        setSpec(normalizeExperimentSpec(JSON.parse(content) as ExperimentSpec));
+        setParseError("");
+      } catch (error) {
+        setParseError(error instanceof Error ? error.message : "Invalid JSON");
+        return;
+      }
+    }
+    setMode(next);
+  }
+
   return (
-    <Modal title={`Edit ${artifact.name}`} onClose={onClose}>
+    <Modal title={`Edit ${artifact.name}`} onClose={onClose} wide>
       <div className="form">
-        <p className="auth-subtitle">
-          Saving resets the specification to draft and requires re-approval.
-        </p>
-        <textarea
-          className="json-editor"
-          rows={22}
-          value={content}
-          onChange={(event) => setContent(event.target.value)}
-        />
+        <div className="editor-mode-bar">
+          <p className="auth-subtitle">
+            Saving resets the specification to draft and requires re-approval.
+          </p>
+          <div className="segmented-control" aria-label="Editor mode">
+            <button
+              type="button"
+              className={mode === "guided" ? "active" : ""}
+              onClick={() => switchMode("guided")}
+            >
+              Guided
+            </button>
+            <button
+              type="button"
+              className={mode === "json" ? "active" : ""}
+              onClick={() => switchMode("json")}
+            >
+              Advanced JSON
+            </button>
+          </div>
+        </div>
+        {mode === "guided" ? (
+          <ExperimentSpecForm
+            value={spec}
+            onChange={setSpec}
+            repositories={repositories}
+            hfConnectionId={hfConnectionId}
+          />
+        ) : (
+          <textarea
+            className="json-editor"
+            rows={22}
+            value={content}
+            onChange={(event) => setContent(event.target.value)}
+            spellCheck={false}
+          />
+        )}
+        {parseError ? <p className="error-text">{parseError}</p> : null}
         {save.error ? <p className="error-text">{save.error.message}</p> : null}
         <footer className="form-actions">
           <button className="button secondary" onClick={onClose}>Cancel</button>
@@ -353,6 +546,8 @@ function JobCard({
   onRetry: () => void;
   syncing: boolean;
 }) {
+  const metrics = job.metrics ?? {};
+  const outputArtifacts = job.output_artifacts ?? [];
   return (
     <article className="job-card">
       <div className="job-card-header">
@@ -380,10 +575,38 @@ function JobCard({
         </small>
       ) : null}
       {job.error ? <p className="error-text">{job.error}</p> : null}
-      {job.wandb_run_url ? (
-        <a className="run-pr-link" href={job.wandb_run_url} target="_blank" rel="noreferrer">
-          <ExternalLink size={13} /> W&B run
-        </a>
+      <div className="job-links">
+        {job.wandb_run_url ? (
+          <a className="run-pr-link" href={job.wandb_run_url} target="_blank" rel="noreferrer">
+            <ExternalLink size={13} /> W&B run
+          </a>
+        ) : null}
+        {job.provider_url ? (
+          <a className="run-pr-link" href={job.provider_url} target="_blank" rel="noreferrer">
+            <ExternalLink size={13} /> HF Job
+          </a>
+        ) : null}
+        {job.script_pr_url ? (
+          <a className="run-pr-link" href={job.script_pr_url} target="_blank" rel="noreferrer">
+            <ExternalLink size={13} /> Script PR
+          </a>
+        ) : null}
+      </div>
+      {Object.keys(metrics).length ? (
+        <details className="agent-output">
+          <summary>Observed metrics</summary>
+          <pre>{JSON.stringify(metrics, null, 2)}</pre>
+        </details>
+      ) : null}
+      {outputArtifacts.length ? (
+        <details className="agent-output">
+          <summary>Output files ({outputArtifacts.length})</summary>
+          <pre>
+            {outputArtifacts
+              .map((artifact) => JSON.stringify(artifact))
+              .join("\n")}
+          </pre>
+        </details>
       ) : null}
       {job.result_summary ? (
         <details className="agent-output">
@@ -402,117 +625,47 @@ function JobCard({
 }
 
 function ExperimentDialog({
-  projectId,
   issueId,
   repositories,
+  hfConnectionId,
   onClose,
   onCreated,
 }: {
-  projectId: string;
   issueId: string;
   repositories: Array<{ resource: { id: string; name: string } }>;
+  hfConnectionId?: string;
   onClose: () => void;
   onCreated: () => void;
 }) {
-  const [name, setName] = useState("New experiment");
-  const [sourceType, setSourceType] = useState<"github" | "inline">("github");
-  const [repositoryId, setRepositoryId] = useState(repositories[0]?.resource.id ?? "");
-  const [ref, setRef] = useState("main");
-  const [scriptPath, setScriptPath] = useState("train.py");
-  const [workingDirectory, setWorkingDirectory] = useState("");
-  const [command, setCommand] = useState("python train.py");
-  const [script, setScript] = useState("# Write a reproducible experiment script\n");
-  const [image, setImage] = useState("python:3.12");
-  const [flavor, setFlavor] = useState("cpu-basic");
-  const [timeoutSeconds, setTimeoutSeconds] = useState(3600);
-  const [budget, setBudget] = useState(0);
-  const [wandbProject, setWandbProject] = useState("experiments");
-  const [wandbEntity, setWandbEntity] = useState("");
-  const [branch, setBranch] = useState("");
-  const [commitScript, setCommitScript] = useState(true);
+  const [spec, setSpec] = useState<ExperimentSpec>(() =>
+    defaultSpec("New experiment", repositories[0]?.resource.id),
+  );
   const create = useMutation({
-    mutationFn: () => {
-      const spec = defaultSpec(name, repositoryId || undefined);
-      spec.source = {
-        ...spec.source,
-        type: sourceType,
-        repository_id: repositoryId || null,
-        ref,
-        script_path: scriptPath,
-        working_directory: workingDirectory,
-        command: command.trim() ? command.trim().split(/\s+/) : null,
-        script: sourceType === "inline" ? script : null,
-        commit: sourceType === "inline" ? commitScript : false,
-        branch: branch || null,
-      };
-      spec.runtime = { ...spec.runtime, image, flavor, timeout_seconds: timeoutSeconds };
-      spec.tracking = {
-        ...spec.tracking,
-        entity: wandbEntity,
-        project: wandbProject,
-        run_name: name,
-      };
-      spec.budget = { max_cost_usd: budget };
-      return createExperimentSpec(issueId, `Experiment: ${name}`, spec);
-    },
+    mutationFn: () => createExperimentSpec(issueId, `Experiment: ${spec.name}`, spec),
     onSuccess: onCreated,
   });
 
   return (
-    <Modal title="New experiment" onClose={onClose}>
+    <Modal title="New experiment" onClose={onClose} wide>
       <div className="form experiment-form">
-        <label>Name<input value={name} onChange={(event) => setName(event.target.value)} /></label>
-        <label>
-          Script source
-          <select value={sourceType} onChange={(event) => setSourceType(event.target.value as "github" | "inline")}>
-            <option value="github">Existing GitHub script</option>
-            <option value="inline">Agent/user-authored script committed to GitHub</option>
-          </select>
-        </label>
-        <label>
-          Repository
-          <select value={repositoryId} onChange={(event) => setRepositoryId(event.target.value)}>
-            <option value="">Select linked repository…</option>
-            {repositories.map((link) => (
-              <option value={link.resource.id} key={link.resource.id}>{link.resource.name}</option>
-            ))}
-          </select>
-        </label>
-        {sourceType === "github" ? (
-          <label>Git ref<input value={ref} onChange={(event) => setRef(event.target.value)} /></label>
-        ) : (
-          <>
-            <label className="checkbox-label">
-              <input type="checkbox" checked={commitScript} onChange={(event) => setCommitScript(event.target.checked)} />
-              Commit script to an agent branch before submission
-            </label>
-            {commitScript ? (
-              <label>Branch (optional)<input value={branch} onChange={(event) => setBranch(event.target.value)} placeholder="agent/experiments/my-job" /></label>
-            ) : null}
-            <label>Script<textarea rows={10} value={script} onChange={(event) => setScript(event.target.value)} /></label>
-          </>
-        )}
-        <div className="form-row">
-          <label>Script path<input value={scriptPath} onChange={(event) => setScriptPath(event.target.value)} /></label>
-          <label>Working directory<input value={workingDirectory} onChange={(event) => setWorkingDirectory(event.target.value)} /></label>
-        </div>
-        <label>Command<input value={command} onChange={(event) => setCommand(event.target.value)} /></label>
-        <div className="form-row">
-          <label>Image<input value={image} onChange={(event) => setImage(event.target.value)} /></label>
-          <label>Hardware<input value={flavor} onChange={(event) => setFlavor(event.target.value)} /></label>
-        </div>
-        <div className="form-row">
-          <label>Timeout seconds<input type="number" value={timeoutSeconds} onChange={(event) => setTimeoutSeconds(Number(event.target.value))} /></label>
-          <label>Budget USD (0 = unlimited)<input type="number" value={budget} onChange={(event) => setBudget(Number(event.target.value))} /></label>
-        </div>
-        <div className="form-row">
-          <label>W&B entity<input value={wandbEntity} onChange={(event) => setWandbEntity(event.target.value)} /></label>
-          <label>W&B project<input value={wandbProject} onChange={(event) => setWandbProject(event.target.value)} /></label>
-        </div>
+        <p className="auth-subtitle">
+          Define a reproducible job. Approval resolves the script and volume revisions
+          before any provider job can be submitted.
+        </p>
+        <ExperimentSpecForm
+          value={spec}
+          onChange={setSpec}
+          repositories={repositories}
+          hfConnectionId={hfConnectionId}
+        />
         {create.error ? <p className="error-text">{create.error.message}</p> : null}
         <footer className="form-actions">
           <button className="button secondary" onClick={onClose}>Cancel</button>
-          <button className="button primary" onClick={() => create.mutate()} disabled={create.isPending || !name.trim()}>
+          <button
+            className="button primary"
+            onClick={() => create.mutate()}
+            disabled={create.isPending || !spec.name.trim()}
+          >
             {create.isPending ? "Creating…" : "Create specification"}
           </button>
         </footer>

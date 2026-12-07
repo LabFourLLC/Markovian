@@ -38,6 +38,22 @@ class SlidingWindowLimiter:
             return True
 
 
+def rate_limit_for_path(path: str, settings) -> tuple[str, int]:
+    # Credential and OIDC endpoints get the strict brute-force limit.
+    # Read-only session checks are normal application traffic; counting them
+    # as login attempts makes ordinary navigation look like a logout.
+    auth_sensitive = path in {
+        "/api/v1/auth/login",
+        "/api/v1/auth/setup",
+        "/api/v1/auth/change-password",
+    } or path.startswith("/api/v1/auth/oidc/")
+    if auth_sensitive:
+        return "auth", settings.rate_limit_auth_per_minute
+    if path == "/api/v1/integrations/github/webhook":
+        return "webhook", settings.rate_limit_webhook_per_minute
+    return "api", settings.rate_limit_api_per_minute
+
+
 class RateLimitMiddleware:
     def __init__(self, app) -> None:
         self.app = app
@@ -52,15 +68,7 @@ class RateLimitMiddleware:
         if path in {"/api/v1/health", "/api/v1/ready"}:
             await self.app(scope, receive, send)
             return
-        if path.startswith("/api/v1/auth/"):
-            category = "auth"
-            limit = settings.rate_limit_auth_per_minute
-        elif path == "/api/v1/integrations/github/webhook":
-            category = "webhook"
-            limit = settings.rate_limit_webhook_per_minute
-        else:
-            category = "api"
-            limit = settings.rate_limit_api_per_minute
+        category, limit = rate_limit_for_path(path, settings)
         headers = Headers(scope=scope)
         client = scope.get("client") or ("unknown", 0)
         client_ip = str(client[0])

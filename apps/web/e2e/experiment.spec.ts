@@ -137,9 +137,12 @@ test("approved experiment specs can be submitted and tracked", async ({ page }) 
   });
 
   await page.goto(`/projects/${project.id}/issues/${issue.id}`);
+  await page.getByRole("tab", { name: "Experiments" }).click();
   await expect(page.getByRole("heading", { name: "Experiments" })).toBeVisible();
   await expect(page.getByText("Experiment: UI experiment")).toBeVisible();
   await page.getByRole("button", { name: "Submit job" }).click();
-  await expect(page.getByText("UI experiment", { exact: true })).toBeVisible();
+  await expect(
+    page.locator(".job-card").getByText("UI experiment", { exact: true }),
+  ).toBeVisible();
   await expect(page.getByText("SCHEDULING")).toBeVisible();
 });

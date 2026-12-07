@@ -557,7 +557,9 @@ class ToolInvocationRead(ORMModel):
     tool_name: str
     arguments: dict[str, Any]
     status: str
-    result: dict[str, Any]
+    # Tools may return either objects or arrays (for example repository
+    # listings), so the audit payload must preserve any JSON value.
+    result: Any
     error: str | None
     external_ref: str | None
     started_at: datetime

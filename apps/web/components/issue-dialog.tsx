@@ -2,37 +2,66 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
-import { createIssue, type WorkflowState } from "@/lib/api";
+import {
+  createIssue,
+  updateIssue,
+  type Deliverable,
+  type Issue,
+  type Milestone,
+  type WorkflowState,
+} from "@/lib/api";
 import { Modal } from "./modal";
 
 export function IssueDialog({
   projectId,
   states,
   defaultStateId,
+  issue = null,
+  milestones = [],
+  deliverables = [],
   onClose,
 }: {
   projectId: string;
   states: WorkflowState[];
   defaultStateId?: string;
+  issue?: Issue | null;
+  milestones?: Milestone[];
+  deliverables?: Deliverable[];
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
-  const [title, setTitle] = useState("");
-  const [description, setDescription] = useState("");
-  const [stateId, setStateId] = useState(defaultStateId ?? states[0]?.id ?? "");
-  const [priority, setPriority] = useState("none");
-  const [estimate, setEstimate] = useState("");
+  const editing = Boolean(issue);
+  const [title, setTitle] = useState(issue?.title ?? "");
+  const [description, setDescription] = useState(issue?.description ?? "");
+  const [stateId, setStateId] = useState(issue?.state_id ?? defaultStateId ?? states[0]?.id ?? "");
+  const [priority, setPriority] = useState<string>(issue?.priority ?? "none");
+  const [estimate, setEstimate] = useState(
+    issue?.estimate === null || issue?.estimate === undefined ? "" : String(issue.estimate),
+  );
+  const [milestoneId, setMilestoneId] = useState(issue?.milestone_id ?? "");
+  const [deliverableId, setDeliverableId] = useState(issue?.deliverable_id ?? "");
   const mutation = useMutation({
-    mutationFn: () =>
-      createIssue(projectId, {
+    mutationFn: () => {
+      const payload = {
         title,
         description,
         state_id: stateId || undefined,
+        milestone_id: milestoneId || null,
+        deliverable_id: deliverableId || null,
         priority,
         estimate: estimate ? Number(estimate) : null,
-      }),
+      };
+      return issue
+        ? updateIssue(issue.id, payload)
+        : createIssue(projectId, payload);
+    },
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ["board", projectId] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["board", projectId] }),
+        issue
+          ? queryClient.invalidateQueries({ queryKey: ["issue", issue.id] })
+          : Promise.resolve(),
+      ]);
       onClose();
     },
   });
@@ -43,7 +72,7 @@ export function IssueDialog({
   }
 
   return (
-    <Modal title="Create issue" onClose={onClose}>
+    <Modal title={editing ? "Edit issue" : "Create issue"} onClose={onClose}>
       <form className="form" onSubmit={submit}>
         <label>
           Title
@@ -94,11 +123,38 @@ export function IssueDialog({
             />
           </label>
         </div>
+        <div className="form-row two">
+          <label>
+            Milestone
+            <select value={milestoneId} onChange={(event) => setMilestoneId(event.target.value)}>
+              <option value="">No milestone</option>
+              {milestones.map((milestone) => (
+                <option value={milestone.id} key={milestone.id}>{milestone.title}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Deliverable
+            <select
+              value={deliverableId}
+              onChange={(event) => setDeliverableId(event.target.value)}
+            >
+              <option value="">No deliverable</option>
+              {deliverables.map((deliverable) => (
+                <option value={deliverable.id} key={deliverable.id}>
+                  {deliverable.title}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
         {mutation.error ? <p className="error-text">{mutation.error.message}</p> : null}
         <footer className="form-actions">
           <button type="button" className="button secondary" onClick={onClose}>Cancel</button>
           <button className="button primary" disabled={mutation.isPending || !title.trim()}>
-            {mutation.isPending ? "Creating…" : "Create issue"}
+            {mutation.isPending
+              ? editing ? "Saving…" : "Creating…"
+              : editing ? "Save issue" : "Create issue"}
           </button>
         </footer>
       </form>

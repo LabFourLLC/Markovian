@@ -17,6 +17,9 @@ import {
   cancelAgentRun,
   decideArtifact,
   getAgentRun,
+  getAgents,
+  getIssue,
+  getProjects,
   getPullRequest,
   getRunArtifacts,
   getRunEvents,
@@ -62,6 +65,13 @@ export function RunDetail({ runId }: { runId: string }) {
     queryKey: ["pull-request", run.data?.pull_request_id],
     queryFn: () => getPullRequest(run.data!.pull_request_id!),
     enabled: Boolean(run.data?.pull_request_id),
+  });
+  const projects = useQuery({ queryKey: ["projects"], queryFn: getProjects });
+  const agents = useQuery({ queryKey: ["agents"], queryFn: getAgents });
+  const issue = useQuery({
+    queryKey: ["issue", run.data?.issue_id],
+    queryFn: () => getIssue(run.data!.issue_id!),
+    enabled: Boolean(run.data?.issue_id),
   });
 
   useEffect(() => {
@@ -119,6 +129,8 @@ export function RunDetail({ runId }: { runId: string }) {
     return <div className="full-page-loading error-text">{run.error?.message ?? "Run not found"}</div>;
   }
   const current = run.data;
+  const project = projects.data?.find((item) => item.id === current.project_id);
+  const agent = agents.data?.find((item) => item.slug === current.agent_slug);
   const pendingApproval = artifacts.data?.find(
     (artifact) =>
       artifact.kind === "continuation_plan" && artifact.approval_status === "draft",
@@ -132,7 +144,9 @@ export function RunDetail({ runId }: { runId: string }) {
           <div className="project-heading">
             <Link className="back-link" href="/runs"><ArrowLeft size={16} /></Link>
             <div>
-              <div className="breadcrumbs">Run Center / {current.agent_slug}</div>
+              <div className="breadcrumbs">
+                Run Center / {agent?.name ?? current.agent_slug}
+              </div>
               <h1>{current.mode} run</h1>
             </div>
           </div>
@@ -159,6 +173,20 @@ export function RunDetail({ runId }: { runId: string }) {
                 <small>{new Date(current.created_at).toLocaleString()}</small>
               </div>
               <p>{current.prompt}</p>
+              {project || issue.data ? (
+                <div className="run-context-links">
+                  {project ? (
+                    <Link href={`/projects/${project.id}`}>
+                      {project.key} · {project.name}
+                    </Link>
+                  ) : null}
+                  {issue.data ? (
+                    <Link href={`/projects/${issue.data.project_id}/issues/${issue.data.id}`}>
+                      {project?.key ?? "Issue"}-{issue.data.number} · {issue.data.title}
+                    </Link>
+                  ) : null}
+                </div>
+              ) : null}
               {current.error ? <div className="auth-error">{current.error}</div> : null}
               {pullRequest.data ? (
                 <a
@@ -266,7 +294,11 @@ export function RunDetail({ runId }: { runId: string }) {
           <aside className="run-detail-side">
             <section>
               <h2>Tool audit</h2>
-              {!tools.data?.length ? <p className="muted-copy">No tool calls recorded.</p> : null}
+              {tools.error ? (
+                <p className="error-text">Unable to load tool audit: {tools.error.message}</p>
+              ) : !tools.data?.length ? (
+                <p className="muted-copy">No tool calls recorded.</p>
+              ) : null}
               <div className="tool-audit-list">
                 {tools.data?.map((tool) => (
                   <details key={tool.id}>

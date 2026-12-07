@@ -4,6 +4,9 @@
 
 ### Added
 
+- Grouped workspace navigation, project board/milestone/deliverable views, and issue editing
+- Guided experiment and suite editors with hardware/volume support and advanced JSON fallback
+- Project search/filtering, run context/agent filters, and a readable inbox with local read state
 - Experiment suites with per-case parameter overrides, aggregate budgets, and idempotent retry
 - Double-gated live experiment-suite smoke harness with JSON evidence and a deployment runbook
 - Provider-independent agent evaluation harness with hidden acceptance tests and nightly scheduling guidance
@@ -44,6 +47,10 @@
 
 ### Fixed
 
+- Tool-invocation audit now accepts list-valued tool results instead of returning a 500
+- Read-only session checks no longer consume the strict login rate limit
+- Transient auth/rate-limit failures no longer render as a logout or missing auth configuration
+- Overview no longer renders every project in one unbounded grid
 - GitHub App manifest state is now included in the form-action query string so it survives the GitHub login redirect.
 - Concurrent suite, experiment, and retry submissions are serialized before provider calls to prevent duplicate jobs.
 - Known HF, W&B, and GitHub credential values are redacted from persisted submission errors.

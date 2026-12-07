@@ -7,6 +7,7 @@ import { useState } from "react";
 import {
   cancelAgentRun,
   getAgentRunPage,
+  getAgents,
   getProjects,
   retryAgentRun,
   type AgentRun,
@@ -15,7 +16,17 @@ import { Sidebar } from "./sidebar";
 
 const terminal = new Set(["succeeded", "failed", "cancelled", "timed_out"]);
 
-function RunRow({ run, onChanged }: { run: AgentRun; onChanged: () => void }) {
+function RunRow({
+  run,
+  projectLabel,
+  agentName,
+  onChanged,
+}: {
+  run: AgentRun;
+  projectLabel: string;
+  agentName: string;
+  onChanged: () => void;
+}) {
   const cancel = useMutation({
     mutationFn: () => cancelAgentRun(run.id),
     onSuccess: onChanged,
@@ -31,10 +42,10 @@ function RunRow({ run, onChanged }: { run: AgentRun; onChanged: () => void }) {
     <article className="run-row">
       <span className={`run-status-dot ${run.status}`} />
       <div className="run-row-main">
-        <Link href={`/runs/${run.id}`}>
+        <Link href={`/runs/${run.id}`} title={run.prompt}>
           <strong>{run.prompt}</strong>
           <small>
-            {run.agent_slug || "agent"} · {run.mode} · {run.status.replaceAll("_", " ")} · {new Date(run.created_at).toLocaleString()}
+            {agentName} · {run.mode} · {run.status.replaceAll("_", " ")} · {projectLabel} · {new Date(run.created_at).toLocaleString()}
           </small>
         </Link>
         {run.error ? <p className="error-text">{run.error}</p> : null}
@@ -68,14 +79,17 @@ export function RunCenter() {
   const [status, setStatus] = useState("");
   const [mode, setMode] = useState("");
   const [projectId, setProjectId] = useState("");
+  const [agentSlug, setAgentSlug] = useState("");
   const projects = useQuery({ queryKey: ["projects"], queryFn: getProjects });
+  const agents = useQuery({ queryKey: ["agents"], queryFn: getAgents });
   const runs = useInfiniteQuery({
-    queryKey: ["agent-runs", "page", status, mode, projectId],
+    queryKey: ["agent-runs", "page", status, mode, projectId, agentSlug],
     queryFn: ({ pageParam }) =>
       getAgentRunPage({
         status: status || undefined,
         mode: mode || undefined,
         projectId: projectId || undefined,
+        agentSlug: agentSlug || undefined,
         cursor: pageParam,
         limit: 30,
       }),
@@ -85,6 +99,12 @@ export function RunCenter() {
   });
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["agent-runs"] });
   const items = runs.data?.pages.flatMap((page) => page.items) ?? [];
+  const projectNames = new Map(
+    (projects.data ?? []).map((project) => [project.id, `${project.key} · ${project.name}`]),
+  );
+  const agentNames = new Map(
+    (agents.data ?? []).map((agent) => [agent.slug, agent.name]),
+  );
 
   return (
     <div className="app-shell">
@@ -117,6 +137,12 @@ export function RunCenter() {
                 <option value={project.id} key={project.id}>{project.key} · {project.name}</option>
               ))}
             </select>
+            <select value={agentSlug} onChange={(event) => setAgentSlug(event.target.value)}>
+              <option value="">All agents</option>
+              {agents.data?.map((agent) => (
+                <option value={agent.slug} key={agent.id}>{agent.name}</option>
+              ))}
+            </select>
             <button className="button secondary" onClick={refresh}>Refresh</button>
           </section>
 
@@ -130,7 +156,15 @@ export function RunCenter() {
                 <p>Start a planning or execution run to see it here.</p>
               </div>
             ) : null}
-            {items.map((run) => <RunRow run={run} onChanged={refresh} key={run.id} />)}
+            {items.map((run) => (
+              <RunRow
+                run={run}
+                projectLabel={run.project_id ? projectNames.get(run.project_id) ?? "Project" : "Workspace"}
+                agentName={agentNames.get(run.agent_slug) ?? run.agent_slug ?? "Agent"}
+                onChanged={refresh}
+                key={run.id}
+              />
+            ))}
           </section>
           {runs.hasNextPage ? (
             <button

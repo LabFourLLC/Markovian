@@ -6,8 +6,9 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from control_center.agents.runtime import FakeAgentRuntime
+from control_center.config import get_settings
 from control_center.models import AuthSession, WebhookDelivery
-from control_center.rate_limit import SlidingWindowLimiter
+from control_center.rate_limit import SlidingWindowLimiter, rate_limit_for_path
 from control_center.services.retention import prune_retention
 from control_center.worker import RunWorker
 
@@ -85,6 +86,26 @@ async def test_sliding_window_rate_limiter() -> None:
     assert not await limiter.allow("client", limit=2)
     now += 61
     assert await limiter.allow("client", limit=2)
+
+
+def test_session_reads_do_not_use_the_login_rate_limit() -> None:
+    settings = get_settings()
+    assert rate_limit_for_path("/api/v1/auth/login", settings) == (
+        "auth",
+        settings.rate_limit_auth_per_minute,
+    )
+    assert rate_limit_for_path("/api/v1/auth/oidc/callback", settings) == (
+        "auth",
+        settings.rate_limit_auth_per_minute,
+    )
+    assert rate_limit_for_path("/api/v1/auth/me", settings) == (
+        "api",
+        settings.rate_limit_api_per_minute,
+    )
+    assert rate_limit_for_path("/api/v1/auth/config", settings) == (
+        "api",
+        settings.rate_limit_api_per_minute,
+    )
 
 
 @pytest.mark.asyncio

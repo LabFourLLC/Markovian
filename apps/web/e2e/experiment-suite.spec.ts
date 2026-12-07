@@ -168,6 +168,7 @@ test("approved experiment suites compare cases and promote a result", async ({ p
   });
 
   await page.goto(`/projects/${project.id}/issues/${issue.id}`);
+  await page.getByRole("tab", { name: "Experiments" }).click();
   await expect(
     page.getByRole("heading", { name: "Experiment suites", exact: true }),
   ).toBeVisible();

@@ -16,6 +16,7 @@ type AuthContextValue = {
   config: AuthConfig | null;
   user: AuthUser | null;
   loading: boolean;
+  error: string | null;
   login: (email: string, password: string) => Promise<void>;
   setup: (email: string, password: string, displayName: string) => Promise<void>;
   logout: () => Promise<void>;
@@ -34,13 +35,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [config, setConfig] = useState<AuthConfig | null>(null);
   const [user, setUser] = useState<AuthUser | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     try {
-      setUser(await getMe());
-    } catch (error) {
-      if (error instanceof ApiError && error.status === 401) setUser(null);
-      else setUser(null);
+      const current = await getMe();
+      setUser(current);
+      setError(null);
+    } catch (caught) {
+      if (caught instanceof ApiError && caught.status === 401) {
+        setUser(null);
+        setError(null);
+      } else {
+        // A rate limit or transient server/network failure must not look like
+        // a logout. Keep the last known user and let the shell offer a retry.
+        setError(
+          caught instanceof Error ? caught.message : "Unable to reach the server",
+        );
+      }
     }
   }, []);
 
@@ -51,10 +63,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const authConfig = await getAuthConfig();
         if (!active) return;
         setConfig(authConfig);
-        await refresh();
-      } finally {
-        if (active) setLoading(false);
+      } catch (caught) {
+        if (!active) return;
+        setError(
+          caught instanceof Error ? caught.message : "Unable to load authentication",
+        );
       }
+      await refresh();
+      if (active) setLoading(false);
     })();
     return () => {
       active = false;
@@ -64,6 +80,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   async function login(email: string, password: string) {
     const authenticated = await loginRequest(email, password);
     setUser(authenticated);
+    setError(null);
     setConfig(await getAuthConfig());
   }
 
@@ -74,16 +91,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       display_name: displayName,
     });
     setUser(authenticated);
+    setError(null);
     setConfig(await getAuthConfig());
   }
 
   async function logout() {
     await logoutRequest();
     setUser(null);
+    setError(null);
   }
 
   return (
-    <AuthContext.Provider value={{ config, user, loading, login, setup, logout, refresh }}>
+    <AuthContext.Provider
+      value={{ config, user, loading, error, login, setup, logout, refresh }}
+    >
       {children}
     </AuthContext.Provider>
   );

@@ -121,5 +121,41 @@ async def test_gateway_tools_create_proposals_and_audit(
         invocations = (
             await session.scalars(select(ToolInvocation).order_by(ToolInvocation.started_at))
         ).all()
-        assert [item.status for item in invocations] == [
-            "succeeded", "succeeded"]
+        assert [item.status for item in invocations] == ["succeeded", "succeeded"]
+
+
+@pytest.mark.asyncio
+async def test_tool_invocation_audit_accepts_list_results(client, session_factory) -> None:
+    project = (
+        await client.post(
+            "/api/v1/projects",
+            json={"key": "AUD", "name": "Audit", "description": ""},
+        )
+    ).json()
+    run = (
+        await client.post(
+            "/api/v1/agent-runs",
+            json={
+                "agent_slug": "project-planner",
+                "project_id": project["id"],
+                "prompt": "Plan.",
+                "mode": "plan",
+            },
+        )
+    ).json()
+    async with session_factory() as session:
+        session.add(
+            ToolInvocation(
+                workspace_id=uuid.UUID(run["workspace_id"]),
+                run_id=uuid.UUID(run["id"]),
+                tool_name="github.read_repository",
+                arguments={"path": ""},
+                status="succeeded",
+                result=[{"name": "README.md", "type": "file"}],
+            )
+        )
+        await session.commit()
+
+    response = await client.get(f"/api/v1/agent-runs/{run['id']}/tool-invocations")
+    assert response.status_code == 200, response.text
+    assert response.json()[0]["result"] == [{"name": "README.md", "type": "file"}]

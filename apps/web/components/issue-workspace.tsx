@@ -6,6 +6,8 @@ import {
   Bot,
   CheckCircle2,
   FileText,
+  FlaskConical,
+  GitPullRequest,
   Loader2,
   Pencil,
   Play,
@@ -22,12 +24,15 @@ import {
   decideArtifact,
   getAgentRun,
   getBoard,
+  getDeliverables,
   getIssue,
   getIssueArtifacts,
+  getMilestones,
   getRunEvents,
   updateArtifact,
 } from "@/lib/api";
 import { ExperimentPanel } from "./experiment-panel";
+import { IssueDialog } from "./issue-dialog";
 import { Markdown } from "./markdown";
 import { PullRequestPanel } from "./pull-request-panel";
 import { Sidebar } from "./sidebar";
@@ -45,6 +50,8 @@ export function IssueWorkspace({
   const [runId, setRunId] = useState<string | null>(null);
   const [selectedPlanId, setSelectedPlanId] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
+  const [editingIssue, setEditingIssue] = useState(false);
+  const [tab, setTab] = useState<"delivery" | "experiments">("delivery");
   const [draftName, setDraftName] = useState("");
   const [draftContent, setDraftContent] = useState("");
   const [prompt, setPrompt] = useState(
@@ -52,6 +59,14 @@ export function IssueWorkspace({
   );
   const issue = useQuery({ queryKey: ["issue", issueId], queryFn: () => getIssue(issueId) });
   const board = useQuery({ queryKey: ["board", projectId], queryFn: () => getBoard(projectId) });
+  const milestones = useQuery({
+    queryKey: ["milestones", projectId],
+    queryFn: () => getMilestones(projectId),
+  });
+  const deliverables = useQuery({
+    queryKey: ["deliverables", projectId],
+    queryFn: () => getDeliverables(projectId),
+  });
   const artifacts = useQuery({
     queryKey: ["artifacts", issueId],
     queryFn: () => getIssueArtifacts(issueId),
@@ -190,35 +205,80 @@ export function IssueWorkspace({
             </Link>
             <div>
               <div className="breadcrumbs">
-                {board.data.project.key}-{issue.data.number} / Implementation planning
+                {board.data.project.key}-{issue.data.number} / {tab === "delivery" ? "Delivery" : "Experiments"}
               </div>
               <h1>{issue.data.title}</h1>
             </div>
           </div>
-          <span className="status-pill">{state?.name ?? "Issue"}</span>
+          <div className="topbar-actions">
+            <span className="status-pill">{state?.name ?? "Issue"}</span>
+            <button className="button secondary" onClick={() => setEditingIssue(true)}>
+              <Pencil size={14} /> Edit issue
+            </button>
+          </div>
         </header>
 
-        <div className="issue-layout">
+        <div className={`issue-layout ${tab === "experiments" ? "single-column" : ""}`}>
           <section className="issue-main-panel">
             <div className="issue-description-card">
-              <p className="eyebrow">Issue</p>
-              <h2>{issue.data.title}</h2>
+              <div className="issue-description-heading">
+                <div>
+                  <p className="eyebrow">Issue</p>
+                  <h2>{issue.data.title}</h2>
+                </div>
+                <span className="issue-number">
+                  {board.data.project.key}-{issue.data.number}
+                </span>
+              </div>
               <p>{issue.data.description || "No description provided."}</p>
               <div className="issue-properties">
                 <span>Priority: <strong>{issue.data.priority}</strong></span>
                 <span>Estimate: <strong>{issue.data.estimate ?? "—"}</strong></span>
                 <span>State: <strong>{state?.name ?? "—"}</strong></span>
+                <span>
+                  Milestone:{" "}
+                  <strong>
+                    {milestones.data?.find((item) => item.id === issue.data.milestone_id)?.title ?? "—"}
+                  </strong>
+                </span>
+                <span>
+                  Deliverable:{" "}
+                  <strong>
+                    {deliverables.data?.find((item) => item.id === issue.data.deliverable_id)?.title ?? "—"}
+                  </strong>
+                </span>
               </div>
             </div>
 
-            <div className="plan-section">
-              <div className="section-heading">
-                <div>
-                  <p className="eyebrow">Agent output</p>
-                  <h2>Implementation plan</h2>
-                </div>
-                {selectedPlan ? <span className="status-pill">Saved artifact</span> : null}
-              </div>
+            <div className="issue-tabs" role="tablist" aria-label="Issue views">
+              <button
+                role="tab"
+                aria-selected={tab === "delivery"}
+                className={tab === "delivery" ? "active" : ""}
+                onClick={() => setTab("delivery")}
+              >
+                <GitPullRequest size={14} /> Delivery
+              </button>
+              <button
+                role="tab"
+                aria-selected={tab === "experiments"}
+                className={tab === "experiments" ? "active" : ""}
+                onClick={() => setTab("experiments")}
+              >
+                <FlaskConical size={14} /> Experiments
+              </button>
+            </div>
+
+            {tab === "delivery" ? (
+              <>
+                <div className="plan-section">
+                  <div className="section-heading">
+                    <div>
+                      <p className="eyebrow">Agent output</p>
+                      <h2>Implementation plan</h2>
+                    </div>
+                    {selectedPlan ? <span className="status-pill">Saved artifact</span> : null}
+                  </div>
               {plans.length > 1 ? (
                 <div className="plan-history">
                   {plans.map((plan) => (
@@ -365,21 +425,29 @@ export function IssueWorkspace({
                   <pre>{assistantText}</pre>
                 </details>
               ) : null}
-              <PullRequestPanel
-                issueId={issueId}
-                legacyPullRequest={legacyPullRequest ?? null}
-                onRunSelected={setRunId}
-              />
-              <ExperimentPanel projectId={projectId} issueId={issueId} />
-              {patch ? (
-                <details className="agent-output">
-                  <summary>Execution diff</summary>
-                  <pre>{patch.content}</pre>
-                </details>
-              ) : null}
-            </div>
+                  <PullRequestPanel
+                    issueId={issueId}
+                    legacyPullRequest={legacyPullRequest ?? null}
+                    onRunSelected={setRunId}
+                  />
+                  {patch ? (
+                    <details className="agent-output">
+                      <summary>Execution diff</summary>
+                      <pre>{patch.content}</pre>
+                    </details>
+                  ) : null}
+                </div>
+              </>
+            ) : null}
+
+            {tab === "experiments" ? (
+              <section className="issue-experiments-panel">
+                <ExperimentPanel projectId={projectId} issueId={issueId} />
+              </section>
+            ) : null}
           </section>
 
+          {tab === "delivery" ? (
           <aside className="issue-agent-panel">
             <div className="agent-title">
               <span className="agent-avatar"><Sparkles size={18} /></span>
@@ -460,8 +528,19 @@ export function IssueWorkspace({
               </div>
             ) : null}
           </aside>
+          ) : null}
         </div>
       </main>
+      {editingIssue ? (
+        <IssueDialog
+          projectId={projectId}
+          states={board.data.states}
+          issue={issue.data}
+          milestones={milestones.data ?? []}
+          deliverables={deliverables.data ?? []}
+          onClose={() => setEditingIssue(false)}
+        />
+      ) : null}
     </div>
   );
 }

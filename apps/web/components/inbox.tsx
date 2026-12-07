@@ -15,6 +15,17 @@ import { useMemo, useState } from "react";
 import { getInbox, type InboxItem } from "@/lib/api";
 import { Sidebar } from "./sidebar";
 
+const storageKey = "control-center-inbox-read";
+
+function loadReadIds(): Set<string> {
+  if (typeof window === "undefined") return new Set();
+  try {
+    return new Set(JSON.parse(window.localStorage.getItem(storageKey) ?? "[]") as string[]);
+  } catch {
+    return new Set();
+  }
+}
+
 function ItemIcon({ item }: { item: InboxItem }) {
   if (item.kind === "pull_request_feedback") return <MessageSquare size={17} />;
   if (item.kind === "execution_completed") return <GitPullRequest size={17} />;
@@ -25,18 +36,45 @@ function ItemIcon({ item }: { item: InboxItem }) {
 
 export function Inbox() {
   const [filter, setFilter] = useState("actionable");
+  const [readIds, setReadIds] = useState<Set<string>>(loadReadIds);
   const inbox = useQuery({
     queryKey: ["inbox"],
     queryFn: getInbox,
     refetchInterval: 15000,
   });
+
+  function persist(next: Set<string>) {
+    setReadIds(next);
+    window.localStorage.setItem(storageKey, JSON.stringify([...next]));
+    window.dispatchEvent(new Event("inbox-read-changed"));
+  }
+
+  function markRead(id: string) {
+    if (readIds.has(id)) return;
+    const next = new Set(readIds);
+    next.add(id);
+    persist(next);
+  }
+
+  function markAllRead() {
+    persist(new Set((inbox.data ?? []).map((item) => item.id)));
+  }
+
   const items = useMemo(() => {
     const all = inbox.data ?? [];
     if (filter === "all") return all;
-    if (filter === "failures") return all.filter((item) => item.severity === "error");
-    if (filter === "feedback") return all.filter((item) => item.kind === "pull_request_feedback");
-    return all.filter((item) => item.severity !== "success");
-  }, [filter, inbox.data]);
+    if (filter === "failures") {
+      return all.filter((item) => item.severity === "error" && !readIds.has(item.id));
+    }
+    if (filter === "feedback") {
+      return all.filter(
+        (item) => item.kind === "pull_request_feedback" && !readIds.has(item.id),
+      );
+    }
+    return all.filter(
+      (item) => item.severity !== "success" && !readIds.has(item.id),
+    );
+  }, [filter, inbox.data, readIds]);
 
   return (
     <div className="app-shell">
@@ -47,7 +85,12 @@ export function Inbox() {
             <div className="breadcrumbs">Operations / Inbox</div>
             <h1>Needs your attention</h1>
           </div>
-          <span className="status-pill">{items.length} items</span>
+          <div className="topbar-actions">
+            <span className="status-pill">{items.length} items</span>
+            <button className="button secondary" onClick={markAllRead}>
+              Mark all read
+            </button>
+          </div>
         </header>
         <div className="page-container narrow operations-page">
           <section className="filter-bar">
@@ -77,7 +120,12 @@ export function Inbox() {
               </div>
             ) : null}
             {items.map((item) => (
-              <Link className={`inbox-item ${item.severity}`} href={item.action_url} key={item.id}>
+              <Link
+                className={`inbox-item ${item.severity} ${readIds.has(item.id) ? "read" : ""}`}
+                href={item.action_url}
+                key={item.id}
+                onClick={() => markRead(item.id)}
+              >
                 <span className="inbox-item-icon"><ItemIcon item={item} /></span>
                 <span className="inbox-item-content">
                   <strong>{item.title}</strong>

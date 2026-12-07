@@ -9,8 +9,9 @@ A private, Docker-first **project control center for software and data-science w
 ### Work graph and boards
 
 - Workspace-scoped projects, milestones, deliverables, issues, workflow states, and activity
-- Dedicated Projects page and drag-and-drop project boards
-- Issue detail pages with state, priority, estimate, artifacts, and agent runs
+- Dedicated Projects page with search/filtering and drag-and-drop project boards
+- Project views for boards, milestones, deliverables, and promoted experiment evidence
+- Issue detail pages with state, priority, estimate, milestone/deliverable links, artifacts, and agent runs
 - Issue creation, editing, deletion, and project-local issue numbers
 - Project Planner proposals that create milestones/deliverables/issues only after approval
 
@@ -38,6 +39,7 @@ A private, Docker-first **project control center for software and data-science w
 - Hugging Face Inference Providers, OpenAI, Ollama, and custom OpenAI-compatible model profiles
 - Hugging Face Jobs and W&B connections with encrypted credentials
 - Experiment specs with GitHub or agent-authored scripts, approval/budget checks, job reconciliation, and W&B result links
+- Guided experiment and suite editors with hardware discovery, volume mounts, and an advanced JSON fallback
 - Repeatable experiment suites with immutable script/data/model revisions, aggregate budgets, metric/cost comparison, and deliverable promotion
 - Read-only model/dataset/Space volumes and job-scoped writable bucket outputs with output-file indexing
 - Double-gated live-suite smoke harness with JSON evidence for provider-backed acceptance testing

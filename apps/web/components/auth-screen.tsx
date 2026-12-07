@@ -124,7 +124,7 @@ export function AuthScreen() {
             </>
           ) : null}
 
-          {!config?.local_enabled && !config?.oidc_enabled ? (
+          {config && !config.local_enabled && !config.oidc_enabled ? (
             <div className="auth-error">No authentication method is enabled.</div>
           ) : null}
         </div>
