@@ -8,7 +8,14 @@ from fastapi import APIRouter, HTTPException, Response, status
 from sqlalchemy import select
 
 from control_center.api.deps import ContextDep, SessionDep
-from control_center.experiments.spec import parse_experiment_spec
+from control_center.experiments.service import (
+    resolve_experiment_spec_provenance,
+)
+from control_center.experiments.spec import (
+    parse_experiment_spec,
+    parse_experiment_suite,
+)
+from control_center.experiments.suites import resolve_suite_provenance
 from control_center.models import ActivityEvent, AgentRun, Artifact, Issue, RunEvent
 from control_center.schemas import (
     ArtifactDecision,
@@ -94,7 +101,11 @@ async def update_artifact(
     )
     if artifact is None:
         raise HTTPException(status_code=404, detail="Artifact not found")
-    if artifact.kind not in {"implementation_plan", "experiment_spec"}:
+    if artifact.kind not in {
+        "implementation_plan",
+        "experiment_spec",
+        "experiment_suite",
+    }:
         raise HTTPException(status_code=409, detail="This artifact type is not editable")
     changes = payload.model_dump(exclude_unset=True)
     if artifact.kind == "experiment_spec" and "content" in changes:
@@ -106,6 +117,17 @@ async def update_artifact(
             **artifact.artifact_metadata,
             "spec_hash": spec.spec_hash(),
             "source_type": spec.source.type,
+        }
+    if artifact.kind == "experiment_suite" and "content" in changes:
+        try:
+            suite = parse_experiment_suite(changes["content"])
+        except Exception as exc:
+            raise HTTPException(status_code=422, detail=f"Invalid experiment suite: {exc}") from exc
+        artifact.artifact_metadata = {
+            **artifact.artifact_metadata,
+            "spec_hash": suite.spec_hash(),
+            "case_count": len(suite.cases),
+            "comparison_metric": suite.comparison.metric_key,
         }
     for key, value in changes.items():
         setattr(artifact, key, value)
@@ -137,6 +159,7 @@ async def decide_artifact(
         "implementation_plan",
         "continuation_plan",
         "experiment_spec",
+        "experiment_suite",
     }:
         raise HTTPException(status_code=409, detail="This artifact type cannot be approved")
     if artifact.approval_status != "draft":
@@ -145,13 +168,44 @@ async def decide_artifact(
     approved = payload.decision == "approve"
     if approved and artifact.kind == "experiment_spec":
         try:
-            spec = parse_experiment_spec(artifact.content)
+            spec = await resolve_experiment_spec_provenance(
+                session,
+                workspace_id=context.workspace_id,
+                issue_id=artifact.issue_id,
+                spec=parse_experiment_spec(artifact.content),
+                hf_connection_id=payload.hf_connection_id,
+            )
         except Exception as exc:
-            raise HTTPException(status_code=422, detail=f"Invalid experiment spec: {exc}") from exc
+            await session.rollback()
+            raise HTTPException(
+                status_code=409,
+                detail=f"Unable to resolve experiment provenance: {exc}",
+            ) from exc
+        artifact.content = spec.canonical_json()
         artifact.artifact_metadata = {
             **artifact.artifact_metadata,
             "spec_hash": spec.spec_hash(),
             "source_type": spec.source.type,
+            "resolved_commit_sha": spec.source.resolved_commit_sha,
+        }
+    if approved and artifact.kind == "experiment_suite":
+        try:
+            suite = await resolve_suite_provenance(
+                session,
+                artifact=artifact,
+                hf_connection_id=payload.hf_connection_id,
+            )
+        except Exception as exc:
+            await session.rollback()
+            raise HTTPException(
+                status_code=409,
+                detail=f"Unable to resolve experiment suite provenance: {exc}",
+            ) from exc
+        artifact.artifact_metadata = {
+            **artifact.artifact_metadata,
+            "spec_hash": suite.spec_hash(),
+            "case_count": len(suite.cases),
+            "comparison_metric": suite.comparison.metric_key,
         }
     artifact.approval_status = "approved" if approved else "rejected"
     artifact.approved_by = context.user_id
@@ -161,6 +215,22 @@ async def decide_artifact(
             **artifact.artifact_metadata,
             "approval_note": payload.note,
         }
+
+    decision_history = list(artifact.artifact_metadata.get("approval_history") or [])
+    decision_history.append(
+        {
+            "decision": "approved" if approved else "rejected",
+            "actor_user_id": str(context.user_id),
+            "content_hash": hashlib.sha256(artifact.content.encode("utf-8")).hexdigest(),
+            "spec_hash": artifact.artifact_metadata.get("spec_hash"),
+            "note": payload.note,
+            "created_at": datetime.now(UTC).isoformat(),
+        }
+    )
+    artifact.artifact_metadata = {
+        **artifact.artifact_metadata,
+        "approval_history": decision_history,
+    }
 
     if artifact.kind == "continuation_plan":
         run = await session.scalar(

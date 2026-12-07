@@ -360,6 +360,8 @@ class ArtifactRead(ORMModel):
     id: uuid.UUID
     run_id: uuid.UUID | None
     issue_id: uuid.UUID | None
+    deliverable_id: uuid.UUID | None
+    external_job_id: uuid.UUID | None
     kind: str
     name: str
     uri: str
@@ -379,6 +381,7 @@ class ArtifactUpdate(BaseModel):
 class ArtifactDecision(BaseModel):
     decision: Literal["approve", "reject"]
     note: str = ""
+    hf_connection_id: uuid.UUID | None = None
 
 
 class ExternalPullRequestRead(ORMModel):
@@ -481,6 +484,24 @@ class ExternalJobSubmit(BaseModel):
     wandb_connection_id: uuid.UUID | None = None
 
 
+class ExperimentSuiteCreate(BaseModel):
+    issue_id: uuid.UUID
+    name: str = Field(min_length=1, max_length=300)
+    spec: dict[str, Any]
+
+
+class ExperimentSuiteSubmit(BaseModel):
+    hf_connection_id: uuid.UUID | None = None
+    wandb_connection_id: uuid.UUID | None = None
+    retry_failed: bool = False
+
+
+class ExperimentResultPromotionCreate(BaseModel):
+    job_id: uuid.UUID
+    deliverable_id: uuid.UUID
+    note: str = Field(default="", max_length=2000)
+
+
 class ExternalJobRead(ORMModel):
     id: uuid.UUID
     workspace_id: uuid.UUID
@@ -490,8 +511,14 @@ class ExternalJobRead(ORMModel):
     artifact_id: uuid.UUID | None
     connection_id: uuid.UUID
     wandb_connection_id: uuid.UUID | None
+    suite_artifact_id: uuid.UUID | None
+    suite_case_key: str
+    suite_spec_hash: str
+    suite_spec_snapshot: dict[str, Any]
+    case_parameters: dict[str, Any]
     provider: str
     external_id: str
+    provider_url: str
     namespace: str
     name: str
     status: str
@@ -500,9 +527,11 @@ class ExternalJobRead(ORMModel):
     hardware_flavor: str
     timeout_seconds: int
     estimated_cost_usd: float
-    actual_cost_usd: float
+    actual_cost_usd: float | None
+    cost_source: str
     logs_tail: str
     metrics: dict[str, Any]
+    output_artifacts: list[dict[str, Any]]
     result_summary: str
     wandb_entity: str
     wandb_project: str

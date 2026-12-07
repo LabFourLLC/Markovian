@@ -72,7 +72,8 @@ TOOL_REGISTRY: dict[str, ToolSpec] = {
         ),
         ToolSpec(
             "experiment.propose_spec",
-            "Create a reviewable experiment specification and optional job script.",
+            "Create a reviewable experiment specification with script provenance, "
+            "dataset/model volumes, and optional job script.",
             "write",
             gateway=True,
         ),

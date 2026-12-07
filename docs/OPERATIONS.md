@@ -102,7 +102,18 @@ Model profiles, GitHub App credentials, HF Jobs tokens, and W&B API keys are sto
 4. Review the spec, hardware flavor, timeout, and budget, then approve it.
 5. Select **Submit job**. Submission is a separate explicit action.
 
-The job record stores the spec hash, script commit SHA, HF job ID, W&B run ID, and result artifacts. The worker reconciles active jobs every 30 seconds. Use **Sync** for an immediate refresh or **Retry** for a new attempt after a terminal failure.
+The job record stores the spec hash, script commit SHA, HF job ID, W&B run ID, and result artifacts. The worker reconciles active jobs every 30 seconds. Use **Sync** for an immediate refresh or **Retry** for a new attempt after a terminal failure. Retries execute the original stored spec snapshot, not a later edit to the experiment definition.
+
+### Run an experiment suite
+
+1. Add dataset/model volumes to the experiment definition. Each repository volume needs an explicit revision; approval resolves it to an immutable commit SHA.
+2. For writable outputs, add a bucket volume with `mode: "output"`. The backend mounts it at a job-specific prefix and records discovered output files on reconciliation.
+3. Create an **Experiment suite** with a shared experiment spec, one or more named cases, optional parameter/environment overrides, a comparison metric, and an aggregate budget.
+4. Review the resolved script and volume revisions, then approve the suite. One approval covers all cases, but submission remains a separate explicit action.
+5. Select **Submit suite**. Missing cases are submitted idempotently; existing successful jobs are not duplicated. Use **Retry failed** after a failure; retries count against the approved aggregate budget.
+6. Compare W&B summary metrics, duration, and estimated cost. Select a comparison metric and choose **Promote** on a completed case to attach the result and full provenance to a deliverable.
+
+`estimated_cost_usd` is calculated from hardware price and timeout. `actual_cost_usd` remains empty until provider billing reconciliation exists; it must not be inferred from the estimate.
 
 ### Job credentials and network
 

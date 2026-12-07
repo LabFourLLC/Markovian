@@ -71,7 +71,7 @@ Repository files, issues, PR comments, review comments, check output, dataset co
 - The tool gateway is reachable only through the internal tool network.
 - Model/provider HTTPS access goes through an allowlisting HTTP CONNECT proxy. Private/non-public resolved addresses are denied unless the host is explicitly listed in `AGENT_EGRESS_ALLOW_PRIVATE_HOSTS`.
 - Add custom model-provider domains to `AGENT_EGRESS_ALLOWED_DOMAINS`; keep the list minimal.
-- HF Jobs execute on provider infrastructure outside the local agent sandbox. Scripts, budgets, and repository scope must be reviewed before approval.
+- HF Jobs execute on provider infrastructure outside the local agent sandbox. Scripts, budgets, volume sources, and repository scope must be reviewed before approval.
 
 ## Current limitations
 
@@ -84,6 +84,9 @@ Repository files, issues, PR comments, review comments, check output, dataset co
 - Continuation pushes use the existing agent branch without force and refuse a closed/merged PR.
 - Agent tool loops are unlimited by default. The run timeout, cancellation, and executor cleanup are the outer bounds; set a positive per-agent `max_iterations` when a finite loop limit is required.
 - HF Jobs and W&B connectors are verified end to end; continue testing against disposable provider resources.
+- Dataset/model volume mounts are read-only and resolved to immutable revisions before approval. Output buckets are writable only at job-specific prefixes; bucket contents remain mutable provider-side data.
+- Uploading outputs, models, or datasets does not make them trusted input. Scan and validate promoted artifacts before using them in later training or deployment.
+- Hardware costs remain estimates until a provider-billing reconciliation source exists.
 - No third-party security audit or penetration test.
 
 ## Production checklist

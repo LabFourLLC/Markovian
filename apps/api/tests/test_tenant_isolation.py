@@ -7,6 +7,8 @@ import pytest
 from control_center.models import (
     AgentDefinition,
     AgentRun,
+    Artifact,
+    Deliverable,
     ExternalJob,
     ExternalPullRequest,
     ExternalResource,
@@ -126,6 +128,17 @@ async def test_workspace_scoped_reads_and_lists_do_not_leak(client, session_fact
             spec_snapshot={},
         )
         session.add(external_job)
+        suite = Artifact(
+            workspace_id=workspace.id,
+            issue_id=issue.id,
+            kind="experiment_suite",
+            name="Other suite",
+            content="{}",
+            approval_status="approved",
+        )
+        deliverable = Deliverable(project_id=project.id, title="Other deliverable")
+        session.add(suite)
+        session.add(deliverable)
         await session.commit()
         ids = {
             "project": str(project.id),
@@ -133,6 +146,8 @@ async def test_workspace_scoped_reads_and_lists_do_not_leak(client, session_fact
             "run": str(run.id),
             "pull_request": str(pull_request.id),
             "external_job": str(external_job.id),
+            "suite": str(suite.id),
+            "deliverable": str(deliverable.id),
         }
 
     for path in (
@@ -147,6 +162,8 @@ async def test_workspace_scoped_reads_and_lists_do_not_leak(client, session_fact
         f"/api/v1/pull-requests/{ids['pull_request']}/feedback",
         f"/api/v1/external-jobs/{ids['external_job']}",
         f"/api/v1/external-jobs/{ids['external_job']}/logs",
+        f"/api/v1/experiment-suites/{ids['suite']}",
+        f"/api/v1/experiment-suites/{ids['suite']}/comparison",
     ):
         response = await client.get(path)
         assert response.status_code == 404, (path, response.text)
@@ -157,10 +174,21 @@ async def test_workspace_scoped_reads_and_lists_do_not_leak(client, session_fact
     )
     assert continuation.status_code == 404
     for action in ("sync", "retry", "cancel"):
-        response = await client.post(
-            f"/api/v1/external-jobs/{ids['external_job']}/{action}"
-        )
+        response = await client.post(f"/api/v1/external-jobs/{ids['external_job']}/{action}")
         assert response.status_code == 404
+    suite_submit = await client.post(
+        f"/api/v1/experiment-suites/{ids['suite']}/submit",
+        json={},
+    )
+    assert suite_submit.status_code == 404
+    promotion = await client.post(
+        f"/api/v1/experiment-suites/{ids['suite']}/promote",
+        json={
+            "job_id": ids["external_job"],
+            "deliverable_id": ids["deliverable"],
+        },
+    )
+    assert promotion.status_code == 404
 
     runs = (await client.get("/api/v1/agent-runs")).json()
     assert all(item["id"] != ids["run"] for item in runs)

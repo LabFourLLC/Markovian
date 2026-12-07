@@ -18,7 +18,11 @@ from control_center.experiments.connectors import (
     hf_jobs_connector_for,
     wandb_connector_for,
 )
-from control_center.experiments.spec import ExperimentSpec, parse_experiment_spec
+from control_center.experiments.spec import (
+    ExperimentSpec,
+    ExperimentSuiteSpec,
+    parse_experiment_spec,
+)
 from control_center.models import (
     Artifact,
     ExternalJob,
@@ -197,6 +201,79 @@ async def _github_json(
     return await get_git_connector(connection.provider).request(connection, method, path, **kwargs)
 
 
+async def resolve_experiment_spec_provenance(
+    session: AsyncSession,
+    *,
+    workspace_id: uuid.UUID,
+    issue_id: uuid.UUID | None,
+    spec: ExperimentSpec,
+    hf_connection_id: uuid.UUID | None = None,
+) -> ExperimentSpec:
+    """Resolve mutable source/volume references before an approval is granted."""
+    project_id = None
+    if issue_id is not None:
+        project_id = await session.scalar(select(Issue.project_id).where(Issue.id == issue_id))
+    if spec.source.type == "github":
+        resource, connection = await resolve_experiment_repository(
+            session,
+            workspace_id=workspace_id,
+            project_id=project_id,
+            repository_id=spec.source.repository_id,
+        )
+        payload = await _github_json(
+            connection,
+            "GET",
+            f"/repos/{resource.name}/commits/{spec.source.ref}",
+        )
+        commit_sha = str(payload.get("sha") or "")
+        if not commit_sha:
+            raise ValueError("Unable to resolve the experiment script revision")
+        spec.source.resolved_commit_sha = commit_sha
+
+    repository_volumes = [
+        volume for volume in spec.volumes if volume.type in {"model", "dataset", "space"}
+    ]
+    if repository_volumes:
+        hf_connection = await get_hf_connection(session, workspace_id, hf_connection_id)
+        connector = hf_jobs_connector_for(hf_connection)
+        for volume in repository_volumes:
+            resolved = await connector.resolve_repo_revision(
+                volume.type,
+                volume.source,
+                volume.resolved_revision or volume.revision or "main",
+            )
+            if not resolved:
+                raise ValueError(f"Unable to resolve {volume.type} revision for {volume.source}")
+            volume.resolved_revision = resolved
+    return spec
+
+
+async def create_experiment_suite_artifact(
+    session: AsyncSession,
+    *,
+    workspace_id: uuid.UUID,
+    issue_id: uuid.UUID,
+    spec: ExperimentSuiteSpec,
+    name: str | None = None,
+) -> Artifact:
+    artifact = Artifact(
+        workspace_id=workspace_id,
+        issue_id=issue_id,
+        kind="experiment_suite",
+        name=name or f"Experiment suite: {spec.name}",
+        content=spec.canonical_json(),
+        approval_status="draft",
+        artifact_metadata={
+            "spec_hash": spec.spec_hash(),
+            "case_count": len(spec.cases),
+            "comparison_metric": spec.comparison.metric_key,
+        },
+    )
+    session.add(artifact)
+    await session.flush()
+    return artifact
+
+
 async def commit_inline_script(
     session: AsyncSession,
     *,
@@ -331,8 +408,9 @@ async def _estimate_cost(
     flavor: str,
     timeout_seconds: int,
     budget: float,
+    hardware: list[dict[str, Any]] | None = None,
 ) -> float:
-    hardware = await connector.list_hardware()
+    hardware = hardware if hardware is not None else await connector.list_hardware()
     entry = next((item for item in hardware if item.get("name") == flavor), None)
     if entry is None:
         if budget > 0:
@@ -405,6 +483,46 @@ def _job_command(
     return ["bash", "-lc", script]
 
 
+def _volume_payloads(spec: ExperimentSpec, job_id: uuid.UUID) -> list[dict[str, Any]]:
+    payloads: list[dict[str, Any]] = []
+    for volume in spec.volumes:
+        item: dict[str, Any] = {
+            "type": volume.type,
+            "source": volume.source,
+            "mount_path": volume.mount_path,
+            "read_only": volume.read_only,
+        }
+        if volume.mode == "output":
+            item["read_only"] = False
+            item["path"] = _output_volume_prefix(volume, job_id)
+        else:
+            revision = volume.resolved_revision or volume.revision
+            if volume.type in {"model", "dataset", "space"} and revision:
+                item["revision"] = revision
+            if volume.path:
+                item["path"] = volume.path
+        payloads.append(item)
+    return payloads
+
+
+def _output_volume_prefix(volume, job_id: uuid.UUID) -> str:
+    base = volume.path.strip("/")
+    suffix = f"control-center-runs/{job_id.hex}"
+    return f"{base}/{suffix}" if base else suffix
+
+
+def _output_volumes(spec: ExperimentSpec, job_id: uuid.UUID) -> list[dict[str, Any]]:
+    return [
+        {
+            "source": volume.source,
+            "path": _output_volume_prefix(volume, job_id),
+            "mount_path": volume.mount_path,
+        }
+        for volume in spec.volumes
+        if volume.mode == "output" and volume.type == "bucket"
+    ]
+
+
 def _job_stage(payload: dict[str, Any]) -> str:
     stage = payload.get("stage")
     if stage:
@@ -429,6 +547,29 @@ def _result_summary(job: ExternalJob, wandb_summary: dict[str, Any] | None) -> s
         lines.append(
             f"Script: `{job.script_repository}/{job.script_path}` at `{job.script_commit_sha}`"
         )
+    try:
+        spec = parse_experiment_spec(job.spec_snapshot)
+    except Exception:
+        spec = None
+    if spec is not None and spec.volumes:
+        lines.extend(["", "## Input and output volumes"])
+        for volume in spec.volumes:
+            revision = volume.resolved_revision or volume.revision or "unversioned"
+            lines.append(
+                f"- `{volume.mode}` {volume.type} `{volume.source}` "
+                f"at `{revision}` mounted at `{volume.mount_path}`"
+            )
+    if job.output_artifacts:
+        lines.extend(["", "## Output files"])
+        for output in job.output_artifacts:
+            files = output.get("files") if isinstance(output, dict) else None
+            if not isinstance(files, list):
+                continue
+            for item in files[:50]:
+                if isinstance(item, dict):
+                    lines.append(
+                        f"- `{item.get('path', '')}` ({item.get('size', 'unknown')} bytes)"
+                    )
     if job.metrics:
         lines.extend(
             [
@@ -476,11 +617,61 @@ async def submit_experiment_job(
         raise ValueError("Artifact is not an experiment specification")
     if artifact.approval_status != "approved":
         raise ValueError("Experiment specification must be approved before submission")
-    spec = parse_experiment_spec(artifact.content)
+    return await submit_experiment_spec_job(
+        session,
+        workspace_id=workspace_id,
+        spec=parse_experiment_spec(artifact.content),
+        artifact=artifact,
+        hf_connection_id=hf_connection_id,
+        wandb_connection_id=wandb_connection_id,
+        run_id=run_id,
+        retry_nonce=retry_nonce,
+    )
+
+
+async def submit_experiment_spec_job(
+    session: AsyncSession,
+    *,
+    workspace_id: uuid.UUID,
+    spec: ExperimentSpec,
+    artifact: Artifact | None = None,
+    suite_artifact: Artifact | None = None,
+    suite_case_key: str = "",
+    suite_spec_hash: str = "",
+    suite_spec_snapshot: dict[str, Any] | None = None,
+    case_parameters: dict[str, Any] | None = None,
+    hf_connection_id: uuid.UUID | None = None,
+    wandb_connection_id: uuid.UUID | None = None,
+    run_id: uuid.UUID | None = None,
+    retry_nonce: str | None = None,
+    precomputed_estimate: float | None = None,
+) -> ExternalJob:
+    if (artifact is None) == (suite_artifact is None):
+        raise ValueError("Exactly one experiment definition must be supplied")
+    if artifact is not None:
+        if artifact.kind != "experiment_spec":
+            raise ValueError("Artifact is not an experiment specification")
+        if artifact.approval_status != "approved":
+            raise ValueError("Experiment specification must be approved before submission")
+    if suite_artifact is not None:
+        if suite_artifact.kind != "experiment_suite":
+            raise ValueError("Artifact is not an experiment suite")
+        if suite_artifact.approval_status != "approved":
+            raise ValueError("Experiment suite must be approved before submission")
+        if not suite_case_key:
+            raise ValueError("A suite case key is required")
+
+    anchor = artifact or suite_artifact
+    assert anchor is not None
     spec_hash = spec.spec_hash()
-    idempotency_key = hashlib.sha256(
-        f"{artifact.id}:{spec_hash}:{retry_nonce or ''}".encode()
-    ).hexdigest()
+    idempotency_material = (
+        f"{anchor.id}:{spec_hash}:{retry_nonce or ''}"
+        if artifact is not None
+        else (
+            f"{anchor.id}:suite:{suite_spec_hash}:{suite_case_key}:{spec_hash}:{retry_nonce or ''}"
+        )
+    )
+    idempotency_key = hashlib.sha256(idempotency_material.encode()).hexdigest()
     existing = await session.scalar(
         select(ExternalJob).where(
             ExternalJob.workspace_id == workspace_id,
@@ -503,9 +694,9 @@ async def submit_experiment_job(
             raise ValueError("W&B connection has no API key")
 
     project_id = None
-    if artifact.issue_id is not None:
+    if anchor.issue_id is not None:
         project_id = await session.scalar(
-            select(Issue.project_id).where(Issue.id == artifact.issue_id)
+            select(Issue.project_id).where(Issue.id == anchor.issue_id)
         )
     resource = None
     git_connection = None
@@ -520,18 +711,20 @@ async def submit_experiment_job(
     if spec.source.type == "inline" and spec.source.commit:
         commit_info = await commit_inline_script(
             session,
-            artifact=artifact,
+            artifact=anchor,
             spec=spec,
             project_id=project_id,
         )
         commit_sha = commit_info["commit_sha"]
     elif spec.source.type == "github" and resource is not None and git_connection is not None:
-        commit_sha = await _github_json(
-            git_connection,
-            "GET",
-            f"/repos/{resource.name}/commits/{spec.source.ref}",
-        )
-        commit_sha = str(commit_sha.get("sha") or spec.source.ref)
+        commit_sha = spec.source.resolved_commit_sha or ""
+        if not commit_sha:
+            payload = await _github_json(
+                git_connection,
+                "GET",
+                f"/repos/{resource.name}/commits/{spec.source.ref}",
+            )
+            commit_sha = str(payload.get("sha") or spec.source.ref)
         commit_info = {
             "repository": resource.name,
             "branch": spec.source.ref,
@@ -543,21 +736,30 @@ async def submit_experiment_job(
     else:
         commit_sha = ""
 
-    estimate = await _estimate_cost(
-        hf_connector,
-        flavor=spec.runtime.flavor,
-        timeout_seconds=spec.runtime.timeout_seconds,
-        budget=spec.budget.max_cost_usd,
+    estimate = (
+        precomputed_estimate
+        if precomputed_estimate is not None
+        else await _estimate_cost(
+            hf_connector,
+            flavor=spec.runtime.flavor,
+            timeout_seconds=spec.runtime.timeout_seconds,
+            budget=spec.budget.max_cost_usd,
+        )
     )
 
     job = ExternalJob(
         workspace_id=workspace_id,
         project_id=project_id,
-        issue_id=artifact.issue_id,
-        run_id=run_id or artifact.run_id,
-        artifact_id=artifact.id,
+        issue_id=anchor.issue_id,
+        run_id=run_id or anchor.run_id,
+        artifact_id=artifact.id if artifact is not None else None,
         connection_id=hf_connection.id,
         wandb_connection_id=wandb_connection.id if wandb_connection else None,
+        suite_artifact_id=suite_artifact.id if suite_artifact is not None else None,
+        suite_case_key=suite_case_key,
+        suite_spec_hash=suite_spec_hash,
+        suite_spec_snapshot=suite_spec_snapshot or {},
+        case_parameters=case_parameters or {},
         provider="huggingface",
         namespace=str(hf_connection.config.get("namespace") or ""),
         name=spec.name,
@@ -568,6 +770,7 @@ async def submit_experiment_job(
         hardware_flavor=spec.runtime.flavor,
         timeout_seconds=spec.runtime.timeout_seconds,
         estimated_cost_usd=estimate,
+        cost_source="hardware_estimate",
         script_repository=commit_info.get("repository", ""),
         script_branch=commit_info.get("branch", ""),
         script_path=commit_info.get("path", spec.source.script_path),
@@ -621,6 +824,7 @@ async def submit_experiment_job(
         private=private,
         commit_sha=commit_sha,
     )
+    volumes = _volume_payloads(spec, job.id)
     payload = {
         "image": spec.runtime.image,
         "command": command,
@@ -634,9 +838,15 @@ async def submit_experiment_job(
             "workspace_id": str(workspace_id),
         },
     }
+    if volumes:
+        payload["volumes"] = volumes
+    if suite_artifact is not None:
+        payload["labels"]["suite_artifact_id"] = str(suite_artifact.id)
+        payload["labels"]["suite_case_key"] = suite_case_key
     try:
         submitted = await hf_connector.submit_job(payload)
         job.external_id = str(submitted.get("id") or "")
+        job.provider_url = str(submitted.get("url") or "")
         job.status = _job_stage(submitted) or "SCHEDULING"
         job.submitted_at = datetime.now(UTC)
         job.last_synced_at = datetime.now(UTC)
@@ -647,7 +857,9 @@ async def submit_experiment_job(
                     run_id=job.run_id,
                     tool_name="huggingface.submit_job",
                     arguments={
-                        "experiment_spec_id": str(artifact.id),
+                        "experiment_spec_id": str(artifact.id) if artifact else None,
+                        "suite_artifact_id": (str(suite_artifact.id) if suite_artifact else None),
+                        "suite_case_key": suite_case_key or None,
                         "hardware": spec.runtime.flavor,
                         "timeout_seconds": spec.runtime.timeout_seconds,
                         "script_repository": job.script_repository,
@@ -675,7 +887,9 @@ async def submit_experiment_job(
                     run_id=job.run_id,
                     tool_name="huggingface.submit_job",
                     arguments={
-                        "experiment_spec_id": str(artifact.id),
+                        "experiment_spec_id": str(artifact.id) if artifact else None,
+                        "suite_artifact_id": (str(suite_artifact.id) if suite_artifact else None),
+                        "suite_case_key": suite_case_key or None,
                         "hardware": spec.runtime.flavor,
                         "secret_names": sorted(secrets),
                     },
@@ -700,6 +914,8 @@ async def sync_external_job(
     stage = _job_stage(payload)
     if stage:
         job.status = stage
+    if payload.get("url"):
+        job.provider_url = str(payload["url"])
     job.started_at = _parse_datetime(payload.get("started_at")) or job.started_at
     job.completed_at = _parse_datetime(payload.get("finished_at")) or job.completed_at
     try:
@@ -727,21 +943,48 @@ async def sync_external_job(
                 pass
     if job.status in TERMINAL_JOB_STATES:
         job.completed_at = job.completed_at or datetime.now(UTC)
-        job.actual_cost_usd = job.estimated_cost_usd
+        # Keep the provider-billed amount unknown until a billing connector can
+        # provide it. The hardware estimate must not masquerade as actual spend.
+        try:
+            spec = parse_experiment_spec(job.spec_snapshot)
+            output_artifacts: list[dict[str, Any]] = []
+            list_bucket_files = getattr(connector, "list_bucket_files", None)
+            if list_bucket_files is not None:
+                for output in _output_volumes(spec, job.id):
+                    try:
+                        files = await list_bucket_files(
+                            output["source"],
+                            prefix=output["path"],
+                            limit=200,
+                        )
+                    except Exception:
+                        files = []
+                    if files:
+                        output_artifacts.append({**output, "files": files[:200]})
+            job.output_artifacts = output_artifacts
+        except Exception:
+            job.output_artifacts = job.output_artifacts or []
         job.result_summary = _result_summary(job, wandb_summary)
         existing = await session.scalar(
             select(Artifact).where(
                 Artifact.workspace_id == job.workspace_id,
-                Artifact.issue_id == job.issue_id,
+                Artifact.external_job_id == job.id,
                 Artifact.kind == "experiment_result",
-                Artifact.name == f"Experiment result: {job.name}",
             )
         )
         metadata = {
             "external_job_id": str(job.id),
             "provider_job_id": job.external_id,
+            "provider_job_url": job.provider_url,
             "status": job.status,
             "wandb_run_url": job.wandb_run_url,
+            "suite_artifact_id": (str(job.suite_artifact_id) if job.suite_artifact_id else None),
+            "suite_case_key": job.suite_case_key or None,
+            "script_commit_sha": job.script_commit_sha,
+            "estimated_cost_usd": job.estimated_cost_usd,
+            "actual_cost_usd": job.actual_cost_usd,
+            "cost_source": job.cost_source,
+            "output_artifacts": job.output_artifacts,
         }
         if existing is None:
             session.add(
@@ -749,16 +992,17 @@ async def sync_external_job(
                     workspace_id=job.workspace_id,
                     run_id=job.run_id,
                     issue_id=job.issue_id,
+                    external_job_id=job.id,
                     kind="experiment_result",
                     name=f"Experiment result: {job.name}",
-                    uri=job.wandb_run_url,
+                    uri=job.wandb_run_url or job.provider_url,
                     content=job.result_summary,
                     approval_status="approved",
                     artifact_metadata=metadata,
                 )
             )
         else:
-            existing.uri = job.wandb_run_url
+            existing.uri = job.wandb_run_url or job.provider_url
             existing.content = job.result_summary
             existing.artifact_metadata = {
                 **existing.artifact_metadata,
@@ -775,17 +1019,62 @@ async def retry_external_job(
 ) -> ExternalJob:
     if job.status not in TERMINAL_JOB_STATES:
         raise ValueError("Only terminal jobs can be retried")
-    if job.artifact_id is None:
-        raise ValueError("The original experiment specification is no longer available")
-    return await submit_experiment_job(
-        session,
-        workspace_id=job.workspace_id,
-        artifact_id=job.artifact_id,
-        hf_connection_id=job.connection_id,
-        wandb_connection_id=job.wandb_connection_id,
-        run_id=job.run_id,
-        retry_nonce=str(job.id),
-    )
+    spec = parse_experiment_spec(job.spec_snapshot)
+    if job.artifact_id is not None:
+        artifact = await session.get(Artifact, job.artifact_id)
+        if artifact is None:
+            raise ValueError("The original experiment specification is no longer available")
+        if artifact.approval_status != "approved":
+            raise ValueError("The original experiment specification is no longer approved")
+        current_spec = parse_experiment_spec(artifact.content)
+        if current_spec.spec_hash() != job.spec_hash:
+            raise ValueError("The experiment specification changed after this job ran")
+        return await submit_experiment_spec_job(
+            session,
+            workspace_id=job.workspace_id,
+            spec=spec,
+            artifact=artifact,
+            hf_connection_id=job.connection_id,
+            wandb_connection_id=job.wandb_connection_id,
+            run_id=job.run_id,
+            retry_nonce=str(job.id),
+        )
+    if job.suite_artifact_id is not None:
+        suite_artifact = await session.get(Artifact, job.suite_artifact_id)
+        if suite_artifact is None:
+            raise ValueError("The original experiment suite is no longer available")
+        if suite_artifact.approval_status != "approved":
+            raise ValueError("The original experiment suite is no longer approved")
+        historical_suite = (
+            ExperimentSuiteSpec.model_validate(job.suite_spec_snapshot)
+            if job.suite_spec_snapshot
+            else ExperimentSuiteSpec.model_validate_json(suite_artifact.content)
+        )
+        if job.suite_spec_hash and historical_suite.spec_hash() != job.suite_spec_hash:
+            raise ValueError("The stored suite snapshot no longer matches its hash")
+        case = next(
+            (item for item in historical_suite.cases if item.key == job.suite_case_key),
+            None,
+        )
+        if case is None:
+            raise ValueError("The original suite case no longer exists")
+        if historical_suite.spec_for_case(case).spec_hash() != job.spec_hash:
+            raise ValueError("The experiment suite changed after this job ran")
+        return await submit_experiment_spec_job(
+            session,
+            workspace_id=job.workspace_id,
+            spec=spec,
+            suite_artifact=suite_artifact,
+            suite_case_key=job.suite_case_key,
+            suite_spec_hash=job.suite_spec_hash,
+            suite_spec_snapshot=historical_suite.model_dump(mode="json"),
+            case_parameters=job.case_parameters,
+            hf_connection_id=job.connection_id,
+            wandb_connection_id=job.wandb_connection_id,
+            run_id=job.run_id,
+            retry_nonce=str(job.id),
+        )
+    raise ValueError("The original experiment definition is no longer available")
 
 
 async def cancel_external_job(

@@ -38,6 +38,8 @@ A private, Docker-first **project control center for software and data-science w
 - Hugging Face Inference Providers, OpenAI, Ollama, and custom OpenAI-compatible model profiles
 - Hugging Face Jobs and W&B connections with encrypted credentials
 - Experiment specs with GitHub or agent-authored scripts, approval/budget checks, job reconciliation, and W&B result links
+- Repeatable experiment suites with immutable script/data/model revisions, aggregate budgets, metric/cost comparison, and deliverable promotion
+- Read-only model/dataset/Space volumes and job-scoped writable bucket outputs with output-file indexing
 - Encrypted model API keys and per-agent model assignment
 - Hugging Face organization billing through the `X-HF-Bill-To` header
 - RustFS S3-compatible artifact storage
@@ -237,6 +239,16 @@ Webhooks never start agent runs automatically. A continuation requires an explic
 5. Submit the approved job. The control center records the script commit SHA, HF job ID, and deterministic W&B run ID.
 6. Monitor status, logs, metrics, and the result artifact from the issue.
 
+### Experiment suites
+
+1. Add dataset/model inputs and bucket outputs to the experiment definition. Approval resolves script refs and dataset/model/Space revisions to immutable commits.
+2. Choose **New suite**, define explicit cases and parameter/environment overrides, select a comparison metric, and set an aggregate budget.
+3. Approve the suite once, then select **Submit suite**. Each case runs as a separately auditable HF Job.
+4. Compare W&B summary metrics, durations, and estimated costs. The configured metric direction identifies the best completed case.
+5. Choose **Promote** to attach the selected result and its script, volume, job, metric, and cost provenance to a deliverable.
+
+Missing cases are submitted idempotently. **Retry failed** does not duplicate successful cases, and retry spend counts against the approved aggregate budget. `actual_cost_usd` remains null until provider-billing reconciliation exists; displayed hardware costs are estimates.
+
 Submission requires both an approved spec and an explicit submit action. Provider credentials are injected as job secrets and never placed in specs, commands, run events, or tool arguments.
 
 ## Agent roles
@@ -267,7 +279,9 @@ This is a private-server development preview, not a hardened multi-tenant SaaS.
 - Repository/issue/tool content is untrusted input. Prompt injection must not be able to expand tool permissions.
 - Plan/patch content currently lives in PostgreSQL; RustFS is provisioned for larger artifact payloads and future retention policies.
 - Rate limiting is process-local; multi-worker deployments need a shared limiter.
-- HF Jobs run on provider infrastructure, outside the local executor sandbox. Review scripts and budgets before approval.
+- HF Jobs run on provider infrastructure, outside the local executor sandbox. Review scripts, volumes, output buckets, and budgets before approval.
+- Dataset/model volume revisions are pinned at approval, but the contents they reference and any uploaded output remain untrusted input.
+- Hardware costs are estimates until a provider-billing reconciliation source is available.
 - Continue to verify GitHub, HF Jobs, and W&B behavior against disposable resources for each deployment.
 - Existing GitHub Apps must add review event subscriptions in their app settings; installation owners may then need to approve the change.
 

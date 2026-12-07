@@ -351,6 +351,11 @@ class Approval(Base):
 
 class Artifact(Base):
     __tablename__ = "artifacts"
+    __table_args__ = (
+        UniqueConstraint(
+            "deliverable_id", "external_job_id", name="uq_artifact_deliverable_job"
+        ),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     workspace_id: Mapped[uuid.UUID] = mapped_column(
@@ -362,6 +367,12 @@ class Artifact(Base):
     issue_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("issues.id", ondelete="SET NULL"), index=True
     )
+    deliverable_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("deliverables.id", ondelete="SET NULL"), index=True
+    )
+    # ExternalJob has a separate artifact reference for its experiment spec.
+    # Keep this as a scalar to avoid a circular foreign key.
+    external_job_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, index=True)
     kind: Mapped[str] = mapped_column(String(60))
     name: Mapped[str] = mapped_column(String(300))
     uri: Mapped[str] = mapped_column(String(1000), default="")
@@ -494,8 +505,16 @@ class ExternalJob(TimestampMixin, Base):
     wandb_connection_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("integration_connections.id", ondelete="SET NULL"), index=True
     )
+    suite_artifact_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("artifacts.id", ondelete="SET NULL"), index=True
+    )
+    suite_case_key: Mapped[str] = mapped_column(String(100), default="", index=True)
+    suite_spec_hash: Mapped[str] = mapped_column(String(64), default="", index=True)
+    suite_spec_snapshot: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    case_parameters: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     provider: Mapped[str] = mapped_column(String(50), default="huggingface")
     external_id: Mapped[str] = mapped_column(String(300), default="", index=True)
+    provider_url: Mapped[str] = mapped_column(String(1000), default="")
     namespace: Mapped[str] = mapped_column(String(200), default="")
     name: Mapped[str] = mapped_column(String(300), default="")
     status: Mapped[str] = mapped_column(String(50), default="SUBMITTING", index=True)
@@ -505,9 +524,13 @@ class ExternalJob(TimestampMixin, Base):
     hardware_flavor: Mapped[str] = mapped_column(String(100), default="")
     timeout_seconds: Mapped[int] = mapped_column(Integer, default=3600)
     estimated_cost_usd: Mapped[float] = mapped_column(Float, default=0.0)
-    actual_cost_usd: Mapped[float] = mapped_column(Float, default=0.0)
+    # Nullable until a provider billing source is reconciled. Never copy the
+    # hardware estimate into this field.
+    actual_cost_usd: Mapped[float | None] = mapped_column(Float)
+    cost_source: Mapped[str] = mapped_column(String(50), default="hardware_estimate")
     logs_tail: Mapped[str] = mapped_column(Text, default="")
     metrics: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    output_artifacts: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
     result_summary: Mapped[str] = mapped_column(Text, default="")
     wandb_entity: Mapped[str] = mapped_column(String(200), default="")
     wandb_project: Mapped[str] = mapped_column(String(200), default="")

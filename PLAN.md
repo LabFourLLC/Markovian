@@ -28,6 +28,7 @@ The repository is no longer an empty scaffold. It contains a working private-ser
 | Review-feedback continuation | Done | Approval-bound same-branch/same-PR continuation verified against a private GitHub repository |
 | Run Center and Inbox | Done | Browser-tested operations, SSE replay, usage/budget visibility, retry/cancel |
 | Hugging Face Jobs + W&B execution | Done | Live HF Job submitted from an agent-authored script commit; W&B metrics and result artifact verified |
+| Experiment suites | In progress | Suite approval, idempotent multi-job submission, volume provenance, comparison, and deliverable promotion implemented; multi-job live validation remains |
 | Multi-worker leases/HA | Later | Single worker with startup recovery |
 | Production hardening | In progress | Egress proxy, budgets, rate limits, retention, Playwright, and backup drills implemented; evals and threat review remain |
 
@@ -312,7 +313,7 @@ Implemented and verified live:
 
 Remaining enhancements:
 
-- Dataset/model volume mounting and richer result visualization
+- Live multi-job suite validation against disposable HF/W&B resources
 - Provider billing reconciliation against estimated budgets
 
 ### Phase 5: private beta hardening — In progress
@@ -334,12 +335,32 @@ Remaining:
 - Broader connector contract and sandbox-escape coverage
 - Agent evaluations and independent threat-model review
 
+### Phase 6: repeatable experiment suites — In progress
+
+Implemented:
+
+- Approved suite definitions with explicit cases, parameter/environment overrides, comparison metric direction, and aggregate budget.
+- Deterministic per-case spec snapshots and idempotent job submission.
+- GitHub script refs and dataset/model/Space volumes resolved to immutable revisions before approval.
+- Read-only dataset/model inputs, job-specific writable bucket output prefixes, and output-file indexing.
+- Comparison API/UI for W&B summary metrics, duration, status, and estimated cost.
+- Explicit promotion of a completed case to a deliverable with an auditable activity event.
+- Artifact decision history with actor, timestamp, note, content hash, and spec hash across suite revisions.
+- Retry of failed cases without duplicating successful cases or exceeding the approved aggregate budget.
+- Honest cost semantics: actual provider-billed cost remains unknown until billing reconciliation exists.
+
+Remaining:
+
+- Live multi-job suite validation against disposable HF and W&B resources.
+- Provider billing reconciliation.
+- Richer metric history visualization and additional connector contract coverage.
+
 ## 10. Recommended next steps
 
-1. **Expand experiment workflows**
-   - Add dataset/model volume mounting and artifact upload.
-   - Improve W&B metric visualization and provider billing reconciliation.
-   - Add repeatable experiment suites and comparisons.
+1. **Validate the experiment-suite milestone**
+   - Run the browser suite workflow and a small live two-case HF Jobs/W&B sweep.
+   - Verify volume revisions, output-file indexing, retry accounting, and promoted provenance.
+   - Add provider billing reconciliation if a supported billing source is available.
 
 2. **Hardening and evaluation**
    - Broaden connector contract and sandbox-escape coverage.
@@ -350,8 +371,8 @@ Remaining:
 
 Current coverage:
 
-- 39 backend tests plus an optional PostgreSQL integration test covering work graph, auth, model profiles, integrations, experiment connectors, tool gateway, planning, execution provenance, PR synchronization/continuation, Run Center operations, executor regressions, recovery, budgets, retention, rate limits, egress policy, tenant isolation, and `SKIP LOCKED` claiming
-- 5 Playwright browser tests covering planning, issue execution, PR feedback continuation, experiment submission, Run Center, and Inbox
+- 45 backend tests plus an optional PostgreSQL integration test covering work graph, auth, model profiles, integrations, experiment connectors, suites/comparison/promotion/revisions, tool gateway, planning, execution provenance, PR synchronization/continuation, Run Center operations, executor regressions, recovery, budgets, retention, rate limits, egress policy, tenant isolation, and `SKIP LOCKED` claiming
+- 6 Playwright browser tests covering planning, issue execution, PR feedback continuation, experiment submission, suite comparison/promotion, Run Center, and Inbox
 - Signed-webhook ingress smoke script exercised through a temporary HTTPS tunnel
 - PostgreSQL backup/restore drill with row-count verification
 - Frontend TypeScript checks and production builds
@@ -405,6 +426,7 @@ Track task success, PR acceptance/rework, human interventions, time to reviewabl
 - `docs/adr/0009-pr-feedback-continuations.md`
 - `docs/adr/0010-agent-egress-and-usage-budgets.md`
 - `docs/adr/0011-experiment-job-execution.md`
+- `docs/adr/0012-experiment-suites.md`
 
 ## 15. Definition of the next milestone
 

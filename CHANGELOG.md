@@ -4,6 +4,11 @@
 
 ### Added
 
+- Experiment suites with per-case parameter overrides, aggregate budgets, and idempotent retry
+- Append-only approval history linked to promoted experiment results
+- Immutable script, dataset, model, and Space revision resolution before approval
+- Read-only repository volume mounts and job-scoped writable bucket output indexing
+- Suite metric/cost comparison with explicit promotion to deliverables
 - Hugging Face Jobs and W&B connectors with encrypted credentials
 - Experiment specifications with GitHub or agent-authored inline scripts
 - Backend-controlled script commits to agent branches and optional draft PRs
@@ -36,6 +41,9 @@
 
 ### Fixed
 
+- Actual provider-billed cost remains unknown instead of being populated from the hardware estimate.
+- Same-name experiment jobs no longer overwrite each other's result artifacts.
+- Experimental retries execute the original stored spec snapshot even if the artifact is edited later.
 - Pending agent proposals are now discoverable after leaving the agent dock.
 - Final run events are no longer missed due to a polling race.
 - PyAgent profile updates no longer send the create-only `name` field.

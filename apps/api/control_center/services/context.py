@@ -81,6 +81,17 @@ Return only one JSON object with this shape:
       "env": {},
       "needs_hf_token": false
     },
+    "volumes": [
+      {
+        "type": "model | dataset | bucket | space",
+        "source": "namespace/name",
+        "mode": "input | output",
+        "revision": "main",
+        "mount_path": "/models/base",
+        "path": "",
+        "read_only": true
+      }
+    ],
     "tracking": {
       "enabled": true,
       "entity": "",
@@ -97,6 +108,8 @@ commit it to an agent branch after approval and run it from the resulting commit
 repository script, use type=github, set ref and script_path, and do not include source.script.
 Never include API keys, tokens, or other secrets in the specification or script.
 Use a positive max_cost_usd when the job needs an explicit budget; 0 means unlimited.
+Declare dataset/model inputs as volumes and give each an explicit revision. Outputs must
+use a writable bucket volume in output mode. Do not mount over /workspace.
 """.strip()
 
 PLANNER_CONTRACT = """

@@ -22,6 +22,14 @@ class HFJobsConnector(Protocol):
 
     async def get_metrics(self, job_id: str) -> dict[str, Any]: ...
 
+    async def resolve_repo_revision(
+        self, repo_type: str, repo_id: str, revision: str
+    ) -> str: ...
+
+    async def list_bucket_files(
+        self, bucket_id: str, *, prefix: str = "", limit: int = 200
+    ) -> list[dict[str, Any]]: ...
+
     async def cancel_job(self, job_id: str) -> None: ...
 
 
@@ -103,8 +111,13 @@ class HuggingFaceJobsConnector:
 
     async def submit_job(self, payload: dict[str, Any]) -> dict[str, Any]:
         def call():
+            from huggingface_hub import Volume
+
+            request = dict(payload)
+            volumes = [Volume(**item) for item in request.pop("volumes", [])]
             job = self._api().run_job(
-                **payload,
+                **request,
+                volumes=volumes or None,
                 namespace=self.namespace or None,
             )
             return _job_dict(job)
@@ -143,6 +156,43 @@ class HuggingFaceJobsConnector:
                 )
             )
             return _json_value(metrics[-1]) if metrics else {}
+
+        return await asyncio.to_thread(call)
+
+    async def resolve_repo_revision(
+        self, repo_type: str, repo_id: str, revision: str
+    ) -> str:
+        def call():
+            api = self._api()
+            if repo_type == "model":
+                info = api.model_info(repo_id=repo_id, revision=revision)
+            elif repo_type == "dataset":
+                info = api.dataset_info(repo_id=repo_id, revision=revision)
+            elif repo_type == "space":
+                info = api.space_info(repo_id=repo_id, revision=revision)
+            else:
+                raise ValueError(f"Unsupported repository volume type: {repo_type}")
+            return str(getattr(info, "sha", "") or "")
+
+        return await asyncio.to_thread(call)
+
+    async def list_bucket_files(
+        self, bucket_id: str, *, prefix: str = "", limit: int = 200
+    ) -> list[dict[str, Any]]:
+        def call():
+            entries = self._api().list_bucket_tree(
+                bucket_id=bucket_id,
+                prefix=prefix or None,
+                recursive=True,
+            )
+            results: list[dict[str, Any]] = []
+            for entry in entries:
+                payload = _json_value(entry)
+                if isinstance(payload, dict):
+                    results.append(payload)
+                if len(results) >= limit:
+                    break
+            return results
 
         return await asyncio.to_thread(call)
 

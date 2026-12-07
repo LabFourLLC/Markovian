@@ -14,17 +14,29 @@ from control_center.experiments.connectors import (
 from control_center.experiments.service import (
     cancel_external_job,
     create_experiment_spec_artifact,
+    create_experiment_suite_artifact,
     create_hf_connection,
     create_wandb_connection,
     retry_external_job,
     submit_experiment_job,
     sync_external_job,
 )
-from control_center.experiments.spec import parse_experiment_spec
+from control_center.experiments.spec import (
+    parse_experiment_spec,
+    parse_experiment_suite,
+)
+from control_center.experiments.suites import (
+    compare_experiment_suite,
+    promote_experiment_result,
+    submit_experiment_suite,
+)
 from control_center.models import Artifact, ExternalJob, IntegrationConnection
 from control_center.schemas import (
     ArtifactRead,
+    ExperimentResultPromotionCreate,
     ExperimentSpecCreate,
+    ExperimentSuiteCreate,
+    ExperimentSuiteSubmit,
     ExternalJobRead,
     ExternalJobSubmit,
     HuggingFaceConnectionCreate,
@@ -196,6 +208,176 @@ async def create_experiment_spec(
     return artifact
 
 
+@router.post(
+    "/experiment-suites",
+    response_model=ArtifactRead,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_experiment_suite(
+    payload: ExperimentSuiteCreate,
+    session: SessionDep,
+    context: ContextDep,
+) -> Artifact:
+    await get_issue(session, context.workspace_id, payload.issue_id)
+    try:
+        spec = parse_experiment_suite(payload.spec)
+    except Exception as exc:
+        raise HTTPException(status_code=422, detail=f"Invalid experiment suite: {exc}") from exc
+    artifact = await create_experiment_suite_artifact(
+        session,
+        workspace_id=context.workspace_id,
+        issue_id=payload.issue_id,
+        spec=spec,
+        name=payload.name,
+    )
+    await session.commit()
+    await session.refresh(artifact)
+    return artifact
+
+
+@router.get("/experiment-suites", response_model=list[ArtifactRead])
+async def list_experiment_suites(
+    session: SessionDep,
+    context: ContextDep,
+    issue_id: uuid.UUID | None = None,
+) -> list[Artifact]:
+    query = select(Artifact).where(
+        Artifact.workspace_id == context.workspace_id,
+        Artifact.kind == "experiment_suite",
+    )
+    if issue_id is not None:
+        query = query.where(Artifact.issue_id == issue_id)
+    result = await session.scalars(query.order_by(Artifact.created_at.desc()).limit(100))
+    return list(result.all())
+
+
+@router.get("/experiment-suites/{artifact_id}", response_model=ArtifactRead)
+async def read_experiment_suite(
+    artifact_id: uuid.UUID,
+    session: SessionDep,
+    context: ContextDep,
+) -> Artifact:
+    artifact = await session.scalar(
+        select(Artifact).where(
+            Artifact.id == artifact_id,
+            Artifact.workspace_id == context.workspace_id,
+            Artifact.kind == "experiment_suite",
+        )
+    )
+    if artifact is None:
+        raise HTTPException(status_code=404, detail="Experiment suite not found")
+    return artifact
+
+
+@router.post(
+    "/experiment-suites/{artifact_id}/submit",
+    response_model=list[ExternalJobRead],
+    status_code=status.HTTP_201_CREATED,
+)
+async def submit_experiment_suite_route(
+    artifact_id: uuid.UUID,
+    payload: ExperimentSuiteSubmit,
+    session: SessionDep,
+    context: ContextDep,
+) -> list[ExternalJob]:
+    suite = await session.scalar(
+        select(Artifact).where(
+            Artifact.id == artifact_id,
+            Artifact.workspace_id == context.workspace_id,
+            Artifact.kind == "experiment_suite",
+        )
+    )
+    if suite is None:
+        raise HTTPException(status_code=404, detail="Experiment suite not found")
+    try:
+        jobs = await submit_experiment_suite(
+            session,
+            workspace_id=context.workspace_id,
+            suite_artifact_id=artifact_id,
+            hf_connection_id=payload.hf_connection_id,
+            wandb_connection_id=payload.wandb_connection_id,
+            retry_failed=payload.retry_failed,
+        )
+        await session.commit()
+    except ValueError as exc:
+        await session.rollback()
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return jobs
+
+
+@router.get("/experiment-suites/{artifact_id}/comparison")
+async def compare_experiment_suite_route(
+    artifact_id: uuid.UUID,
+    session: SessionDep,
+    context: ContextDep,
+    metric_key: str = "",
+) -> dict:
+    try:
+        return await compare_experiment_suite(
+            session,
+            workspace_id=context.workspace_id,
+            suite_artifact_id=artifact_id,
+            metric_key=metric_key,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.post(
+    "/experiment-suites/{artifact_id}/promote",
+    response_model=ArtifactRead,
+    status_code=status.HTTP_201_CREATED,
+)
+async def promote_experiment_result_route(
+    artifact_id: uuid.UUID,
+    payload: ExperimentResultPromotionCreate,
+    session: SessionDep,
+    context: ContextDep,
+) -> Artifact:
+    suite = await session.scalar(
+        select(Artifact).where(
+            Artifact.id == artifact_id,
+            Artifact.workspace_id == context.workspace_id,
+            Artifact.kind == "experiment_suite",
+        )
+    )
+    if suite is None:
+        raise HTTPException(status_code=404, detail="Experiment suite not found")
+    try:
+        artifact = await promote_experiment_result(
+            session,
+            workspace_id=context.workspace_id,
+            actor_user_id=context.user_id,
+            suite_artifact_id=artifact_id,
+            job_id=payload.job_id,
+            deliverable_id=payload.deliverable_id,
+            note=payload.note,
+        )
+        await session.commit()
+    except ValueError as exc:
+        await session.rollback()
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    await session.refresh(artifact)
+    return artifact
+
+
+@router.get("/deliverables/{deliverable_id}/artifacts", response_model=list[ArtifactRead])
+async def list_deliverable_artifacts(
+    deliverable_id: uuid.UUID,
+    session: SessionDep,
+    context: ContextDep,
+) -> list[Artifact]:
+    result = await session.scalars(
+        select(Artifact)
+        .where(
+            Artifact.workspace_id == context.workspace_id,
+            Artifact.deliverable_id == deliverable_id,
+        )
+        .order_by(Artifact.created_at.desc())
+    )
+    return list(result.all())
+
+
 @router.get("/experiment-specs/{artifact_id}", response_model=ArtifactRead)
 async def read_experiment_spec(
     artifact_id: uuid.UUID,
@@ -246,12 +428,15 @@ async def list_external_jobs(
     context: ContextDep,
     project_id: uuid.UUID | None = None,
     issue_id: uuid.UUID | None = None,
+    suite_artifact_id: uuid.UUID | None = None,
 ) -> list[ExternalJob]:
     query = select(ExternalJob).where(ExternalJob.workspace_id == context.workspace_id)
     if project_id is not None:
         query = query.where(ExternalJob.project_id == project_id)
     if issue_id is not None:
         query = query.where(ExternalJob.issue_id == issue_id)
+    if suite_artifact_id is not None:
+        query = query.where(ExternalJob.suite_artifact_id == suite_artifact_id)
     result = await session.scalars(query.order_by(ExternalJob.created_at.desc()).limit(100))
     return list(result.all())
 

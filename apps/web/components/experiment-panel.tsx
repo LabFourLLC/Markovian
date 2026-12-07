@@ -31,6 +31,7 @@ import {
   type ExternalJob,
 } from "@/lib/api";
 import { Modal } from "./modal";
+import { ExperimentSuitePanel } from "./experiment-suites";
 
 const terminal = new Set(["COMPLETED", "ERROR", "CANCELED", "DELETED"]);
 
@@ -58,6 +59,7 @@ function defaultSpec(name: string, repositoryId?: string): ExperimentSpec {
       env: {},
       needs_hf_token: false,
     },
+    volumes: [],
     tracking: {
       enabled: true,
       entity: "",
@@ -144,7 +146,7 @@ export function ExperimentPanel({
 
   const decide = useMutation({
     mutationFn: ({ artifactId, decision }: { artifactId: string; decision: "approve" | "reject" }) =>
-      decideArtifact(artifactId, decision),
+      decideArtifact(artifactId, decision, "", selectedHf || undefined),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["artifacts", issueId] }),
   });
   const submit = useMutation({
@@ -169,7 +171,8 @@ export function ExperimentPanel({
   });
 
   return (
-    <section className="experiment-section">
+    <>
+      <section className="experiment-section">
       <div className="section-heading">
         <div>
           <p className="eyebrow">Data science</p>
@@ -287,7 +290,9 @@ export function ExperimentPanel({
           }}
         />
       ) : null}
-    </section>
+      </section>
+      <ExperimentSuitePanel projectId={projectId} issueId={issueId} />
+    </>
   );
 }
 

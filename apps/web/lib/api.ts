@@ -46,6 +46,17 @@ export type ExternalResource = {
   created_at: string;
 };
 
+export type ExperimentVolume = {
+  type: "model" | "dataset" | "bucket" | "space";
+  source: string;
+  mode: "input" | "output";
+  revision: string;
+  resolved_revision: string;
+  mount_path: string;
+  path: string;
+  read_only: boolean;
+};
+
 export type ExperimentSpec = {
   name: string;
   description: string;
@@ -61,6 +72,7 @@ export type ExperimentSpec = {
     branch?: string | null;
     base_branch: string;
     open_pull_request: boolean;
+    resolved_commit_sha?: string | null;
   };
   runtime: {
     image: string;
@@ -69,6 +81,7 @@ export type ExperimentSpec = {
     env: Record<string, string>;
     needs_hf_token: boolean;
   };
+  volumes: ExperimentVolume[];
   tracking: {
     enabled: boolean;
     entity: string;
@@ -89,8 +102,14 @@ export type ExternalJob = {
   artifact_id: string | null;
   connection_id: string;
   wandb_connection_id: string | null;
+  suite_artifact_id: string | null;
+  suite_case_key: string;
+  suite_spec_hash: string;
+  suite_spec_snapshot: Record<string, unknown>;
+  case_parameters: Record<string, unknown>;
   provider: string;
   external_id: string;
+  provider_url: string;
   namespace: string;
   name: string;
   status: string;
@@ -99,9 +118,11 @@ export type ExternalJob = {
   hardware_flavor: string;
   timeout_seconds: number;
   estimated_cost_usd: number;
-  actual_cost_usd: number;
+  actual_cost_usd: number | null;
+  cost_source: string;
   logs_tail: string;
   metrics: Record<string, unknown>;
+  output_artifacts: Array<Record<string, unknown>>;
   result_summary: string;
   wandb_entity: string;
   wandb_project: string;
@@ -119,6 +140,81 @@ export type ExternalJob = {
   last_synced_at: string | null;
   created_at: string;
   updated_at: string;
+};
+
+export type ExperimentSuiteCase = {
+  key: string;
+  name: string;
+  parameters: Record<string, string | number | boolean>;
+  env: Record<string, string>;
+  command?: string[] | null;
+  flavor?: string | null;
+  timeout_seconds?: number | null;
+};
+
+export type ExperimentSuiteSpec = {
+  name: string;
+  description: string;
+  experiment: ExperimentSpec;
+  cases: ExperimentSuiteCase[];
+  comparison: {
+    metric_key: string;
+    direction: "maximize" | "minimize";
+  };
+  budget: {
+    max_total_cost_usd: number;
+    max_jobs: number;
+  };
+};
+
+export type ExperimentSuiteComparison = {
+  suite: {
+    id: string;
+    name: string;
+    approval_status: string;
+    spec_hash: string;
+    case_count: number;
+    max_total_cost_usd: number;
+    max_jobs: number;
+    approval: Record<string, unknown> | null;
+  };
+  metric_key: string;
+  direction: "maximize" | "minimize";
+  jobs: Array<{
+    job_id: string;
+    case_key: string;
+    name: string;
+    status: string;
+    parameters: Record<string, unknown>;
+    metric_key: string;
+    metric_value: number | null;
+    hardware_flavor: string;
+    duration_seconds: number | null;
+    estimated_cost_usd: number;
+    actual_cost_usd: number | null;
+    cost_source: string;
+    external_id: string;
+    provider_url: string;
+    wandb_run_url: string;
+    script_repository: string;
+    script_commit_sha: string;
+    error: string | null;
+    result_summary: string;
+    promotions: Array<{
+      artifact_id: string;
+      deliverable_id: string | null;
+      name: string;
+    }>;
+  }>;
+  best_job_id: string | null;
+  totals: {
+    jobs: number;
+    completed: number;
+    failed: number;
+    running: number;
+    estimated_cost_usd: number;
+    actual_cost_usd: number | null;
+  };
 };
 
 export type ProjectResourceLink = {
@@ -376,6 +472,8 @@ export type Artifact = {
   id: string;
   run_id: string | null;
   issue_id: string | null;
+  deliverable_id: string | null;
+  external_job_id: string | null;
   kind: string;
   name: string;
   uri: string;
@@ -649,10 +747,15 @@ export const decideArtifact = (
   artifactId: string,
   decision: "approve" | "reject",
   note = "",
+  hfConnectionId?: string,
 ) =>
   api<Artifact>(`/api/v1/artifacts/${artifactId}/decision`, {
     method: "POST",
-    body: JSON.stringify({ decision, note }),
+    body: JSON.stringify({
+      decision,
+      note,
+      hf_connection_id: hfConnectionId || null,
+    }),
   });
 
 export const updateIssue = (issueId: string, payload: Record<string, unknown>) =>
@@ -753,6 +856,58 @@ export const createExperimentSpec = (
 
 export const getExperimentSpec = (artifactId: string) =>
   api<Artifact>(`/api/v1/experiment-specs/${artifactId}`);
+
+export const createExperimentSuite = (
+  issueId: string,
+  name: string,
+  spec: ExperimentSuiteSpec,
+) =>
+  api<Artifact>("/api/v1/experiment-suites", {
+    method: "POST",
+    body: JSON.stringify({ issue_id: issueId, name, spec }),
+  });
+
+export const getExperimentSuites = (issueId?: string) =>
+  api<Artifact[]>(
+    `/api/v1/experiment-suites${issueId ? `?issue_id=${encodeURIComponent(issueId)}` : ""}`,
+  );
+
+export const submitExperimentSuite = (
+  suiteArtifactId: string,
+  hfConnectionId?: string,
+  wandbConnectionId?: string,
+  retryFailed = false,
+) =>
+  api<ExternalJob[]>(`/api/v1/experiment-suites/${suiteArtifactId}/submit`, {
+    method: "POST",
+    body: JSON.stringify({
+      hf_connection_id: hfConnectionId,
+      wandb_connection_id: wandbConnectionId,
+      retry_failed: retryFailed,
+    }),
+  });
+
+export const getExperimentSuiteComparison = (
+  suiteArtifactId: string,
+  metricKey?: string,
+) =>
+  api<ExperimentSuiteComparison>(
+    `/api/v1/experiment-suites/${suiteArtifactId}/comparison${
+      metricKey ? `?metric_key=${encodeURIComponent(metricKey)}` : ""
+    }`,
+  );
+
+export const promoteExperimentResult = (
+  suiteArtifactId: string,
+  payload: { job_id: string; deliverable_id: string; note?: string },
+) =>
+  api<Artifact>(`/api/v1/experiment-suites/${suiteArtifactId}/promote`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
+export const getDeliverableArtifacts = (deliverableId: string) =>
+  api<Artifact[]>(`/api/v1/deliverables/${deliverableId}/artifacts`);
 
 export const getExternalJobs = (issueId?: string) =>
   api<ExternalJob[]>(

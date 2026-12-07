@@ -170,15 +170,28 @@ The response contains a `revise` run in `awaiting_approval` and a `continuation_
 | GET | `/integrations/{id}/wandb/runs` | Query W&B runs |
 | POST | `/experiment-specs` | Create a draft experiment specification |
 | GET | `/experiment-specs/{id}` | Read an experiment specification |
+| POST | `/experiment-suites` | Create a draft multi-case experiment suite |
+| GET | `/experiment-suites` | List suites by issue |
+| GET | `/experiment-suites/{id}` | Read a suite definition |
+| POST | `/experiment-suites/{id}/submit` | Submit all missing cases after approval |
+| GET | `/experiment-suites/{id}/comparison` | Compare job metrics, costs, and provenance |
+| POST | `/experiment-suites/{id}/promote` | Promote a completed result to a deliverable |
+| GET | `/deliverables/{id}/artifacts` | List result artifacts promoted to a deliverable |
 | POST | `/external-jobs` | Submit an approved spec to HF Jobs |
-| GET | `/external-jobs` | List jobs by project or issue |
+| GET | `/external-jobs` | List jobs by project, issue, or suite |
 | GET | `/external-jobs/{id}` | Read job state and result |
 | GET | `/external-jobs/{id}/logs` | Read the stored log tail |
-| POST | `/external-jobs/{id}/sync` | Reconcile status, logs, metrics, and W&B summary |
-| POST | `/external-jobs/{id}/retry` | Submit a new attempt with a fresh idempotency key |
+| POST | `/external-jobs/{id}/sync` | Reconcile status, logs, metrics, output files, and W&B |
+| POST | `/external-jobs/{id}/retry` | Retry the exact stored spec snapshot |
 | POST | `/external-jobs/{id}/cancel` | Cancel a provider job |
 
-Experiment specs support `source.type = "github"` for an existing repository script or `"inline"` for agent/user-authored code. Inline scripts can be committed to an agent branch and optional draft PR before submission. Approval is required, and submission is a separate explicit action.
+Experiment specs support `source.type = "github"` for an existing repository script or `"inline"` for agent/user-authored code. Inline scripts can be committed to an agent branch and optional draft PR before submission. Approval is required, and submission is a separate explicit action. Approval resolves a GitHub ref to a commit SHA and model/dataset/space volumes to immutable revisions before the approved JSON is stored.
+
+Experiment volumes declare `type`, `source`, `revision`, `mount_path`, and input/output mode. Model, dataset, and Space inputs are mounted read-only. Writable outputs use a bucket volume and a job-specific prefix so repeated runs cannot overwrite each other's files. Suite approval covers a shared base spec, explicit cases, parameter values, and an aggregate budget. Job retry uses the original spec snapshot; suite submission can retry failed/cancelled cases without duplicating successful cases.
+
+Suite edits reset approval and create a new job cohort after re-approval; jobs from prior suite revisions are not mixed into the current comparison. Retries use the suite and case snapshots stored on the original job. Artifact decisions append an `approval_history` record with actor, timestamp, note, content hash, and spec hash; the comparison and promotion payload include the approval tied to the job's suite revision.
+
+`estimated_cost_usd` is a hardware-price estimate. `actual_cost_usd` remains null until a provider-billing reconciliation source is available; it is no longer populated from the estimate.
 
 ## Health
 
