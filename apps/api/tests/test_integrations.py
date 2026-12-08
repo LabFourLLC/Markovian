@@ -33,6 +33,8 @@ async def test_manifest_and_webhook_signature(client) -> None:
     )
     assert parse_qs(manifest_url.query)["state"] == [payload["state"]]
     assert payload["manifest"]["default_permissions"]["contents"] == "write"
+    # GitHub rejects this event in App manifest default_events.
+    assert "installation_repositories" not in payload["manifest"]["default_events"]
     assert payload["webhook_enabled"] is False
     assert payload["manifest"]["hook_attributes"]["active"] is False
     assert payload["state"]

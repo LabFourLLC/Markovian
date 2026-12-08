@@ -57,6 +57,7 @@
 - Transient auth/rate-limit failures no longer render as a logout or missing auth configuration
 - Overview no longer renders every project in one unbounded grid
 - GitHub App manifest state is now included in the form-action query string so it survives the GitHub login redirect.
+- GitHub App manifests no longer request the unsupported `installation_repositories` default event, which GitHub rejected during app creation.
 - Concurrent suite, experiment, and retry submissions are serialized before provider calls to prevent duplicate jobs.
 - Known HF, W&B, and GitHub credential values are redacted from persisted submission errors.
 - Agent tmpfs mounts now enforce the documented `noexec`, `nosuid`, and `nodev` restrictions.

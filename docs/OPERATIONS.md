@@ -268,7 +268,8 @@ Repository discovery refreshes the GitHub installation token before listing repo
 1. Confirm it is selected in the GitHub App installation's **Repository access** settings.
 2. Call the repository discovery endpoint again.
 3. Check that the installation is still active and the App has metadata read access.
-4. If an `installation_repositories` webhook arrived, the API invalidates its cached token automatically.
+
+New manifests do not subscribe to `installation_repositories` because GitHub rejects that event in manifest `default_events`; repository discovery force-refreshes tokens instead. The webhook handler still invalidates cached tokens if an existing or manually configured app delivers that event.
 
 ### Executor runtime does not become ready
 

@@ -103,7 +103,6 @@ def manifest_payload(
             "issue_comment",
             "pull_request_review",
             "pull_request_review_comment",
-            "installation_repositories",
         ],
     }
     return state, manifest, bool(webhook_url)
