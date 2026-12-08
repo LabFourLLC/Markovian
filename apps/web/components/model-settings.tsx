@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bot, Check, Cpu, KeyRound, Plus, Star, Trash2, Zap } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import {
   assignAgentModel,
   createModelProfile,
@@ -50,8 +50,15 @@ export function ModelSettings() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["model-profiles"] }),
   });
   const assign = useMutation({
-    mutationFn: ({ slug, profile }: { slug: string; profile: string | null }) =>
-      assignAgentModel(slug, profile),
+    mutationFn: ({
+      slug,
+      profile,
+      modelOverride,
+    }: {
+      slug: string;
+      profile: string | null;
+      modelOverride: string | null;
+    }) => assignAgentModel(slug, profile, modelOverride),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["agents"] }),
   });
 
@@ -159,30 +166,64 @@ export function ModelSettings() {
               </div>
             </div>
             <div className="agent-model-list">
-              {agents.data?.map((agent) => (
-                <div className="agent-model-row" key={agent.id}>
-                  <span className="agent-avatar"><Bot size={16} /></span>
-                  <div>
-                    <strong>{agent.name}</strong>
-                    <small>{agent.slug} · revision {agent.revision}</small>
+              {agents.data?.map((agent) => {
+                const assignedProfile = profiles.data?.find(
+                  (profile) => profile.name === agent.model_profile,
+                );
+                return (
+                  <div className="agent-model-row" key={agent.id}>
+                    <span className="agent-avatar"><Bot size={16} /></span>
+                    <div>
+                      <strong>{agent.name}</strong>
+                      <small>{agent.slug} · revision {agent.revision}</small>
+                    </div>
+                    <select
+                      value={agent.model_profile ?? ""}
+                      disabled={!canManage || assign.isPending}
+                      onChange={(event) =>
+                        assign.mutate({
+                          slug: agent.slug,
+                          profile: event.target.value || null,
+                          modelOverride: null,
+                        })
+                      }
+                    >
+                      <option value="">Use runtime default</option>
+                      {profiles.data?.map((profile) => (
+                        <option value={profile.name} key={profile.id}>{profile.name}</option>
+                      ))}
+                    </select>
+                    <input
+                      key={`${agent.id}:${agent.model_override ?? ""}`}
+                      defaultValue={agent.model_override ?? ""}
+                      placeholder={
+                        assignedProfile
+                          ? `Default: ${assignedProfile.model}`
+                          : "Assign a profile first"
+                      }
+                      disabled={
+                        !canManage || !agent.model_profile || assign.isPending
+                      }
+                      onBlur={(event) => {
+                        const value = event.target.value.trim() || null;
+                        if (value !== agent.model_override) {
+                          assign.mutate({
+                            slug: agent.slug,
+                            profile: agent.model_profile,
+                            modelOverride: value,
+                          });
+                        }
+                      }}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") {
+                          event.preventDefault();
+                          event.currentTarget.blur();
+                        }
+                      }}
+                    />
                   </div>
-                  <select
-                    value={agent.model_profile ?? ""}
-                    disabled={!canManage || assign.isPending}
-                    onChange={(event) =>
-                      assign.mutate({
-                        slug: agent.slug,
-                        profile: event.target.value || null,
-                      })
-                    }
-                  >
-                    <option value="">Use runtime default</option>
-                    {profiles.data?.map((profile) => (
-                      <option value={profile.name} key={profile.id}>{profile.name}</option>
-                    ))}
-                  </select>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </section>
         </div>
@@ -190,6 +231,7 @@ export function ModelSettings() {
       {showCreate || editing ? (
         <ModelProfileDialog
           profile={editing}
+          existingNames={profiles.data?.map((profile) => profile.name) ?? []}
           onClose={() => {
             setShowCreate(false);
             setEditing(null);
@@ -205,12 +247,28 @@ export function ModelSettings() {
   );
 }
 
+function uniqueProfileName(base: string, existingNames: string[]) {
+  if (!existingNames.includes(base)) return base;
+  let suffix = 2;
+  while (existingNames.includes(`${base}-${suffix}`)) suffix += 1;
+  return `${base}-${suffix}`;
+}
+
+function presetBaseName(presetId: string) {
+  if (presetId === "huggingface") return "hf-inference";
+  if (presetId === "openai") return "openai";
+  if (presetId === "ollama") return "ollama";
+  return "custom-model";
+}
+
 function ModelProfileDialog({
   profile,
+  existingNames,
   onClose,
   onCreated,
 }: {
   profile: ModelProfile | null;
+  existingNames: string[];
   onClose: () => void;
   onCreated: () => void;
 }) {
@@ -224,7 +282,14 @@ function ModelProfileDialog({
           ? "ollama"
           : "custom";
   const [presetId, setPresetId] = useState(profile ? initialPreset : "huggingface");
-  const [name, setName] = useState(profile?.name ?? "hf-inference");
+  const [nameEdited, setNameEdited] = useState(false);
+  const [name, setName] = useState(
+    profile?.name ?? uniqueProfileName("hf-inference", existingNames),
+  );
+  useEffect(() => {
+    if (profile || nameEdited) return;
+    setName(uniqueProfileName(presetBaseName(presetId), existingNames));
+  }, [existingNames, nameEdited, presetId, profile]);
   const [model, setModel] = useState(profile?.model ?? "");
   const [baseUrl, setBaseUrl] = useState(
     profile?.base_url ?? "https://router.huggingface.co/v1",
@@ -236,13 +301,29 @@ function ModelProfileDialog({
   const [apiKey, setApiKey] = useState("");
   const [isDefault, setIsDefault] = useState(profile?.is_default ?? true);
   const selectedPreset = presets.data?.find((preset) => preset.id === presetId);
+  const fallbackProvider =
+    presetId === "huggingface"
+      ? "huggingface"
+      : presetId === "openai"
+        ? "openai"
+        : presetId === "ollama"
+          ? "ollama"
+          : "openai_compatible";
+  const nameError = profile
+    ? null
+    : name.length < 2
+      ? "Use at least 2 characters."
+      : !/^[a-z][a-z0-9-]+$/.test(name)
+        ? "Use lowercase letters, numbers, and hyphens; start with a letter."
+        : existingNames.includes(name)
+          ? "A profile with this name already exists."
+          : null;
 
   const mutation = useMutation({
     mutationFn: () => {
       const payload: Record<string, unknown> = {
         name,
-        provider:
-          profile?.provider ?? selectedPreset?.provider ?? "openai_compatible",
+        provider: profile?.provider ?? selectedPreset?.provider ?? fallbackProvider,
         model,
         base_url: baseUrl || null,
         billing_organization: billingOrganization || null,
@@ -261,14 +342,13 @@ function ModelProfileDialog({
     setPresetId(preset.id);
     setBaseUrl(preset.base_url ?? "");
     setApiMode(preset.api_mode);
-    if (preset.id === "huggingface") setName("hf-inference");
-    else if (preset.id === "openai") setName("openai");
-    else if (preset.id === "ollama") setName("ollama");
-    else setName("custom-model");
+    setNameEdited(false);
+    setName(uniqueProfileName(presetBaseName(preset.id), existingNames));
   }
 
   function submit(event: FormEvent) {
     event.preventDefault();
+    if (nameError) return;
     mutation.mutate();
   }
 
@@ -294,11 +374,19 @@ function ModelProfileDialog({
           <label>
             Profile name
             <input
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            disabled={Boolean(profile)}
-            required
-          />
+              value={name}
+              onChange={(event) => {
+                setNameEdited(true);
+                setName(event.target.value);
+              }}
+              disabled={Boolean(profile)}
+              aria-invalid={Boolean(nameError)}
+              required
+            />
+            <small>
+              Lowercase letters, numbers, and hyphens; start with a letter.
+            </small>
+            {nameError ? <small className="error-text">{nameError}</small> : null}
           </label>
           <label>
             API mode
@@ -359,7 +447,7 @@ function ModelProfileDialog({
         {mutation.error ? <p className="error-text">{mutation.error.message}</p> : null}
         <footer className="form-actions">
           <button type="button" className="button secondary" onClick={onClose}>Cancel</button>
-          <button className="button primary" disabled={mutation.isPending || !model.trim()}>
+          <button className="button primary" disabled={mutation.isPending || !model.trim() || Boolean(nameError)}>
             {mutation.isPending ? "Saving…" : "Save profile"}
           </button>
         </footer>

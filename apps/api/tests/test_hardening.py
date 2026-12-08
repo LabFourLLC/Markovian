@@ -49,6 +49,57 @@ async def test_run_usage_is_aggregated_and_exposed(client, session_factory) -> N
 
 
 @pytest.mark.asyncio
+async def test_run_usage_records_agent_model_override(client, session_factory) -> None:
+    profile = (
+        await client.post(
+            "/api/v1/model-profiles",
+            json={
+                "name": "usage-profile",
+                "provider": "huggingface",
+                "model": "profile-default-model",
+                "base_url": "https://router.huggingface.co/v1",
+                "api_mode": "chat_completions",
+                "api_key": "hf_test_token",
+                "is_default": True,
+            },
+        )
+    ).json()
+    assigned = await client.put(
+        "/api/v1/agents/project-planner/model-profile",
+        json={
+            "profile_name": profile["name"],
+            "model_override": "agent-override-model",
+        },
+    )
+    assert assigned.status_code == 200, assigned.text
+
+    project = (
+        await client.post(
+            "/api/v1/projects",
+            json={"key": "OVR", "name": "Override", "description": ""},
+        )
+    ).json()
+    run = (
+        await client.post(
+            "/api/v1/agent-runs",
+            json={
+                "agent_slug": "project-planner",
+                "project_id": project["id"],
+                "mode": "plan",
+                "prompt": "Measure the overridden model.",
+            },
+        )
+    ).json()
+
+    worker = RunWorker(runtime=FakeAgentRuntime(), session_factory=session_factory)
+    await worker.execute(uuid.UUID(run["id"]))
+
+    usage = (await client.get(f"/api/v1/agent-runs/{run['id']}/usage")).json()
+    assert len(usage) == 1
+    assert usage[0]["model"] == "agent-override-model"
+
+
+@pytest.mark.asyncio
 async def test_run_budget_stops_execution_and_preserves_usage(client, session_factory) -> None:
     project = (
         await client.post(

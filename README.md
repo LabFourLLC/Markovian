@@ -38,7 +38,7 @@ A private, Docker-first **project control center for software and data-science w
 - Provider-neutral Git connector boundary for GitHub Enterprise, GitLab, and Gitea
 - Optional signed GitHub webhooks with asynchronous, idempotent processing
 - Manual and periodic PR reconciliation when public webhook ingress is unavailable
-- Hugging Face Inference Providers, OpenAI, Ollama, and custom OpenAI-compatible model profiles
+- Hugging Face Inference Providers, OpenAI, Ollama, and custom OpenAI-compatible model profiles with per-agent model overrides
 - Hugging Face Jobs and W&B connections with encrypted credentials
 - Experiment specs with GitHub or agent-authored scripts, approval/budget checks, job reconciliation, and W&B result links
 - Guided experiment and suite editors with hardware discovery, volume mounts, and an advanced JSON fallback
@@ -188,9 +188,11 @@ For Hugging Face Inference Providers:
 5. If billing is centralized, enter the **Billing organization**; it is sent as `X-HF-Bill-To`.
 6. Save, test, and assign the profile to an agent or make it default.
 
+Multiple profiles may use the same provider. Profile names must be unique within the workspace and contain lowercase letters, numbers, and hyphens, starting with a letter. To use different models from the same provider without duplicating credentials, assign the same profile to multiple agents and set a per-agent **Model override** under **Agent models**. The override is passed to PyAgent as the agent's model while retaining the profile's provider, endpoint, and credentials.
+
 A `402 Payment Required` response indicates an account/organization billing or credit issue. Check Inference Providers credits or configure the billing organization. For HF Jobs, set the connection namespace to a user/organization with Jobs credits or billing enabled; a token can be valid even when its personal namespace cannot pay for jobs.
 
-Profiles are synchronized into PyAgent at run time. Create and update payloads differ: PyAgent forbids `name` on profile updates, and its `headers` field is a complete replacement mapping.
+Profiles are synchronized into PyAgent at run time. Create and update payloads differ: PyAgent forbids `name` on profile updates, and its `headers` field is a complete replacement mapping. Agent model overrides are synchronized as the PyAgent agent's `model` field.
 
 ### GitHub App
 

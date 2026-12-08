@@ -168,6 +168,7 @@ class AgentDefinitionRead(ORMModel):
     name: str
     description: str
     model_profile: str | None
+    model_override: str | None
     allowed_tools: list[str]
     skills: list[str]
     max_iterations: int
@@ -371,6 +372,14 @@ class ModelProfileTestRead(BaseModel):
 
 class AgentModelAssignment(BaseModel):
     profile_name: str | None = None
+    model_override: str | None = Field(default=None, max_length=300)
+
+    @field_validator("model_override")
+    @classmethod
+    def normalize_model_override(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return value.strip() or None
 
 
 class ArtifactRead(ORMModel):

@@ -299,7 +299,7 @@ New manifests subscribe to `pull_request_review` and `pull_request_review_commen
 
 ### Model profile deleted but agent still references it
 
-Current builds clear agent assignments when a profile is deleted. Recreate the profile or assign another one under **Settings → Models**.
+Current builds clear agent profile assignments and per-agent model overrides when a profile is deleted. Recreate the profile or assign another one under **Settings → Models**.
 
 ## Logs and diagnostics
 

@@ -351,6 +351,7 @@ export type AgentDefinition = {
   name: string;
   description: string;
   model_profile: string | null;
+  model_override: string | null;
   allowed_tools: string[];
   skills: string[];
   max_iterations: number;
@@ -555,7 +556,23 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
     let message = `${response.status} ${response.statusText}`;
     try {
       const body = await response.json();
-      if (typeof body.detail === "string") message = body.detail;
+      if (typeof body.detail === "string") {
+        message = body.detail;
+      } else if (Array.isArray(body.detail)) {
+        const details = body.detail
+          .map((item: unknown) => {
+            if (typeof item === "string") return item;
+            if (!item || typeof item !== "object") return null;
+            const record = item as { loc?: unknown[]; msg?: unknown };
+            const field = Array.isArray(record.loc)
+              ? record.loc.filter((part) => part !== "body").join(".")
+              : "";
+            const detail = typeof record.msg === "string" ? record.msg : JSON.stringify(item);
+            return field ? `${field}: ${detail}` : detail;
+          })
+          .filter((item: string | null): item is string => Boolean(item));
+        if (details.length) message = details.join("; ");
+      }
     } catch {
       // Keep the HTTP status when the response is not JSON.
     }
@@ -675,11 +692,21 @@ export const setDefaultModelProfile = (profileId: string) =>
   api<ModelProfile>(`/api/v1/model-profiles/${profileId}/default`, { method: "POST" });
 export const testModelProfile = (profileId: string) =>
   api<ModelProfileTest>(`/api/v1/model-profiles/${profileId}/test`, { method: "POST" });
-export const assignAgentModel = (slug: string, profileName: string | null) =>
-  api<{ profile_name: string | null }>(`/api/v1/agents/${slug}/model-profile`, {
-    method: "PUT",
-    body: JSON.stringify({ profile_name: profileName }),
-  });
+export const assignAgentModel = (
+  slug: string,
+  profileName: string | null,
+  modelOverride: string | null,
+) =>
+  api<{ profile_name: string | null; model_override: string | null }>(
+    `/api/v1/agents/${slug}/model-profile`,
+    {
+      method: "PUT",
+      body: JSON.stringify({
+        profile_name: profileName,
+        model_override: modelOverride,
+      }),
+    },
+  );
 
 export const getUsers = () => api<TeamMember[]>("/api/v1/users");
 export const createUser = (payload: {

@@ -82,7 +82,7 @@ class PyAgentRuntime:
             "labels": {"application": "control-center"},
             "capabilities": [],
             "profile": definition.model_profile,
-            "model": None,
+            "model": definition.model_override,
             "prompt": None,
             "generation": None,
         }

@@ -407,20 +407,22 @@ h1, h2, h3, p { margin-top: 0; }
 .text-button.danger { color: #b34c4c; }
 .agent-model-section { margin-top: 32px; }
 .agent-model-list { overflow: hidden; border: 1px solid var(--line); border-radius: 12px; background: white; }
-.agent-model-row { display: grid; grid-template-columns: auto 1fr minmax(180px, 260px); align-items: center; gap: 11px; padding: 13px 16px; border-top: 1px solid #edf0f3; }
+.agent-model-row { display: grid; grid-template-columns: auto 1fr minmax(160px, 220px) minmax(180px, 260px); align-items: center; gap: 11px; padding: 13px 16px; border-top: 1px solid #edf0f3; }
 .agent-model-row:first-child { border-top: 0; }
 .agent-model-row .agent-avatar { width: 31px; height: 31px; border-radius: 8px; }
 .agent-model-row strong, .agent-model-row small { display: block; }
 .agent-model-row strong { font-size: 12px; }
 .agent-model-row small { margin-top: 3px; color: #8b95a5; font-size: 11px; }
-.agent-model-row select { padding: 8px; border: 1px solid #dfe3ea; border-radius: 7px; font-size: 12px; }
+.agent-model-row select,
+.agent-model-row input { min-width: 0; padding: 8px; border: 1px solid #dfe3ea; border-radius: 7px; font-size: 12px; }
 .form-row.two { grid-template-columns: 1fr 1fr; }
 .checkbox-label { display: flex !important; grid-template-columns: none !important; align-items: center; gap: 8px !important; font-weight: 500 !important; }
 .checkbox-label input { width: auto; }
 @media (max-width: 800px) {
   .profile-grid { grid-template-columns: 1fr; }
   .agent-model-row { grid-template-columns: auto 1fr; }
-  .agent-model-row select { grid-column: 1 / -1; }
+  .agent-model-row select,
+  .agent-model-row input { grid-column: 1 / -1; }
 }
 .team-table { overflow: hidden; border: 1px solid var(--line); border-radius: 12px; background: white; }
 .team-row { display: grid; grid-template-columns: minmax(240px, 1.5fr) .6fr .6fr 1fr; align-items: center; gap: 14px; padding: 15px 18px; border-top: 1px solid #edf0f3; }

@@ -206,6 +206,7 @@ class AgentDefinition(TimestampMixin, Base):
     description: Mapped[str] = mapped_column(Text, default="")
     system_prompt: Mapped[str] = mapped_column(Text)
     model_profile: Mapped[str | None] = mapped_column(String(100))
+    model_override: Mapped[str | None] = mapped_column(String(300))
     allowed_tools: Mapped[list[str]] = mapped_column(JSON, default=list)
     skills: Mapped[list[str]] = mapped_column(JSON, default=list)
     max_iterations: Mapped[int] = mapped_column(Integer, default=20)

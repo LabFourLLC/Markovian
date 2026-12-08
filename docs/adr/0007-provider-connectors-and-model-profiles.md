@@ -13,6 +13,8 @@ MCP remains the agent-facing tool protocol, not the system of integration. Exter
 
 Model providers are stored as workspace-scoped profiles with encrypted API keys. Hugging Face Inference Providers uses the OpenAI-compatible `https://router.huggingface.co/v1` endpoint and supports organization billing through the `X-HF-Bill-To` header. Profiles synchronize into PyAgent at run time and can be assigned per agent or selected as the workspace default. PyAgent create/update payloads differ: `name` is create-only and `headers` replaces the complete mapping on update.
 
+A profile holds provider credentials and a default model. An agent assignment may also carry a `model_override`, which is synchronized as the PyAgent agent's `model` field. PyAgent applies that override on top of the assigned profile, so multiple agents can share one provider profile while using different models. This avoids duplicating credentials when, for example, planning and execution use different models.
+
 ## Consequences
 
 - Users can configure models without editing container environment variables.

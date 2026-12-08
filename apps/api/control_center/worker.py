@@ -119,6 +119,12 @@ class RunWorker:
                     )
                 )
 
+            effective_model = (
+                (definition.model_override or model_profile.model)
+                if model_profile is not None
+                else (definition.model_override or "")
+            )
+
             if run.status == "cancelled" or run.cancel_requested_at is not None:
                 return
             if run.mode in {"execute", "revise"}:
@@ -292,9 +298,7 @@ class RunWorker:
                                         provider=model_profile.provider
                                         if model_profile is not None
                                         else "",
-                                        model=model_profile.model
-                                        if model_profile is not None
-                                        else "",
+                                        model=effective_model,
                                         prompt_tokens=prompt_tokens,
                                         completion_tokens=completion_tokens,
                                         total_tokens=total_tokens,

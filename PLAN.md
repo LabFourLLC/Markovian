@@ -17,7 +17,7 @@ The repository is no longer an empty scaffold. It contains a working private-ser
 | Local + OIDC authentication | Done | Argon2id, hashed sessions, lockout, admin-managed users, owner/admin/member roles |
 | Work graph | Done | Projects, milestones, deliverables, issues, workflow states, activity, boards |
 | Project Planner | Done | Structured changeset, persistent pending proposal, approve/reject, transactional apply |
-| Model providers | Done | HF Inference Providers, OpenAI, Ollama, custom OpenAI-compatible; encrypted keys; per-agent assignment |
+| Model providers | Done | HF Inference Providers, OpenAI, Ollama, custom OpenAI-compatible; encrypted keys; per-agent profile assignment and model overrides |
 | GitHub App connection | Done | Manifest flow, installation, repository discovery, project links, signed webhook ingestion |
 | Provider-neutral Git boundary | Done | GitHub first; GitHub Enterprise base URLs; GitLab/Gitea contract reserved |
 | Run-scoped MCP tool gateway | Done | Capability tokens, tool allowlists, approval policy, invocation audit |
@@ -152,7 +152,7 @@ Allowlisting egress proxy
 
 - `User`, `Workspace`, `Membership`, `AuthSession`
 - `ModelProfile` with encrypted API key and optional billing organization
-- `AgentDefinition` with revisioned role, prompt, model profile, and tool allowlist
+- `AgentDefinition` with revisioned role, prompt, model profile, per-agent model override, and tool allowlist
 
 ### Work graph
 
@@ -265,7 +265,7 @@ See `docs/API.md` for conventions and examples.
 
 - Durable runs/events, proposals, approvals, artifacts
 - Project Planner changeset flow
-- Model-provider profiles and per-agent assignment
+- Model-provider profiles, per-agent assignment, and per-agent model overrides
 - Run-scoped tool gateway and Docker executor
 - Editable Markdown plans
 
@@ -375,7 +375,7 @@ Remaining:
 
 Current coverage:
 
-- 80 backend tests plus an optional PostgreSQL integration test covering work graph, auth, model profiles, integrations, experiment connectors, suites/comparison/promotion/revisions, tool gateway, planning, execution provenance, PR synchronization/continuation, Run Center operations, executor regressions, recovery, budgets, retention, rate limits, egress policy, tenant isolation, connector outages, credential redaction, and `SKIP LOCKED` claiming
+- 89 backend tests plus an optional PostgreSQL integration test covering work graph, auth, model profiles, integrations, experiment connectors, suites/comparison/promotion/revisions, tool gateway, planning, execution provenance, PR synchronization/continuation, Run Center operations, executor regressions, recovery, budgets, retention, rate limits, egress policy, tenant isolation, connector outages, credential redaction, and `SKIP LOCKED` claiming
 - 6 Playwright browser tests covering planning, issue execution, PR feedback continuation, experiment submission, suite comparison/promotion, Run Center, and Inbox
 - Gated live-suite smoke harness with deterministic helper tests and JSON evidence output
 - Agent evaluation harness with bug-fix, feature, and experiment-spec tasks plus hidden acceptance tests

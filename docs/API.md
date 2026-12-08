@@ -63,7 +63,7 @@ curl -c cookies.txt -X POST http://127.0.0.1:18000/api/v1/auth/login \
 |---|---|---|
 | GET | `/agents` | List agent definitions |
 | GET | `/agents/{slug}` | Read latest agent definition |
-| PUT | `/agents/{slug}/model-profile` | Assign model profile |
+| PUT | `/agents/{slug}/model-profile` | Assign model profile and optional `model_override` |
 | POST | `/agent-runs` | Create a run |
 | GET | `/agent-runs` | List runs with project/issue/status/mode/agent filters |
 | GET | `/agent-runs/page` | Cursor-paginated Run Center feed |
@@ -148,7 +148,9 @@ The response contains a `revise` run in `awaiting_approval` and a `continuation_
 | POST | `/model-profiles/{id}/test` | Sync and discover models |
 | POST | `/model-profiles/{id}/sync` | Sync profile to PyAgent |
 | POST | `/model-profiles/{id}/default` | Set default |
-| PUT | `/agents/{slug}/model-profile` | Assign profile to agent |
+| PUT | `/agents/{slug}/model-profile` | Assign profile and optional model override to agent |
+
+`PUT /agents/{slug}/model-profile` accepts `{"profile_name": "hf-inference", "model_override": "Qwen/Qwen2.5-Coder-7B-Instruct"}`. `model_override` is optional; when set, the agent uses that model with the assigned profile's provider credentials. Send `null` to clear it.
 
 ## Integrations
 

@@ -4,6 +4,7 @@ import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
 from control_center.api.deps import ContextDep, SessionDep, require_roles
 from control_center.models import AgentDefinition, ModelProfile
@@ -107,7 +108,7 @@ async def create_profile(
     session.add(profile)
     try:
         await session.commit()
-    except Exception as exc:
+    except IntegrityError as exc:
         await session.rollback()
         raise HTTPException(
             status_code=409, detail="Profile name already exists") from exc
@@ -162,6 +163,7 @@ async def delete_profile(
     ).all()
     for definition in assignments:
         definition.model_profile = None
+        definition.model_override = None
     await session.delete(profile)
     await session.commit()
     try:
@@ -259,5 +261,9 @@ async def assign_agent_model(
             raise HTTPException(
                 status_code=404, detail="Model profile not found")
     definition.model_profile = payload.profile_name
+    definition.model_override = payload.model_override
     await session.commit()
-    return AgentModelAssignment(profile_name=definition.model_profile)
+    return AgentModelAssignment(
+        profile_name=definition.model_profile,
+        model_override=definition.model_override,
+    )
