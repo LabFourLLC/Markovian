@@ -19,6 +19,15 @@ test("Run Center and Inbox expose durable operational evidence", async ({ page }
   await expect(page).toHaveURL(new RegExp(`/runs/${completed.id}`));
   await expect(page.getByTestId("usage-summary")).toBeVisible();
 
+  await expect(page.getByRole("heading", { name: "Messages & actions" })).toBeVisible();
+  await expect(page.locator(".trace-message.user")).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator(".trace-message.assistant")).toBeVisible();
+  await expect(page.locator(".trace-message.user")).toContainText("Create a thin");
+  await page.getByRole("tab", { name: "JSON" }).click();
+  await expect(page.locator(".trace-json")).toContainText('"messages"');
+  await page.getByRole("tab", { name: "Rendered" }).click();
+  await expect(page.locator(".trace-message.assistant")).toBeVisible();
+
   await page.goto("/inbox");
   await expect(page.getByRole("heading", { name: "Needs your attention" })).toBeVisible();
   await expect(page.getByText("Project plan ready for review").first()).toBeVisible();

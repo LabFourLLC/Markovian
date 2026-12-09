@@ -23,9 +23,11 @@ A private, Docker-first **project control center for software and data-science w
 - **Software Engineer — planning:** inspects a linked repository and produces a read-only implementation plan
 - **Software Engineer — execution:** after plan approval, edits code and runs tests in an isolated container; the control center commits, pushes an agent branch, and opens a draft PR
 - Editable Markdown implementation plans with version selection and sanitized rendering
+- Feedback-driven plan revisions that create new draft versions from the exact prior plan and reviewer context
 - Durable runs, run events, tool invocations, proposals, approvals, and artifacts
 - PR/check state, review feedback, idempotent PR creation, and same-branch continuation runs
 - Run Center with filtering, SSE event replay, tool audit, artifacts, cancellation, and retry
+- Full run trace view with rendered messages, reasoning, tool calls/results, and JSON copy/download
 - Inbox for plan/continuation approvals, failures, PR feedback, and completed execution
 - Token/cost usage accounting with per-run budget guards
 - Playwright browser coverage, PostgreSQL integration tests, and backup/restore drills
@@ -224,7 +226,8 @@ MCP is the agent-facing tool protocol, not the system of integration. The applic
 1. Link a repository to the project.
 2. Open an issue and choose **Plan implementation**.
 3. The Software Engineer inspects the repository read-only and saves an implementation plan.
-4. Edit the Markdown plan if needed. Editing an approved plan resets it to draft.
+4. Edit the Markdown plan if needed, or choose **Request changes** to send natural-language feedback/additional context. The agent produces a new draft plan version linked to the exact prior plan; approved plans remain stable.
+5. Editing an approved plan resets it to draft.
 
 ### Approved execution
 

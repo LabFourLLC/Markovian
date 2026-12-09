@@ -245,6 +245,12 @@ class RunEventRead(ORMModel):
     created_at: datetime
 
 
+class AgentRunTrace(BaseModel):
+    run_id: uuid.UUID
+    messages: list[dict[str, Any]]
+    thinking: str
+
+
 class IntegrationConnectionRead(ORMModel):
     id: uuid.UUID
     provider: str
@@ -402,6 +408,10 @@ class ArtifactRead(ORMModel):
 class ArtifactUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=300)
     content: str | None = None
+
+
+class PlanRevisionCreate(BaseModel):
+    feedback: str = Field(min_length=1, max_length=20_000)
 
 
 class ArtifactDecision(BaseModel):

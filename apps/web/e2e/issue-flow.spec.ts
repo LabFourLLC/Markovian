@@ -40,5 +40,5 @@ test("issue planning, approval, execution, and usage evidence", async ({ page })
 
   await page.goto(`/runs/${completed.id}`);
   await expect(page.getByTestId("usage-summary")).toContainText("Tokens:");
-  await expect(page.getByText("Final response")).toBeVisible();
+  await expect(page.getByText("Final response", { exact: true })).toBeVisible();
 });

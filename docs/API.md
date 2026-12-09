@@ -48,6 +48,7 @@ curl -c cookies.txt -X POST http://127.0.0.1:18000/api/v1/auth/login \
 | GET/PATCH/DELETE | `/issues/{id}` | Read/update/delete issue |
 | GET | `/issues/{id}/artifacts` | Issue artifacts |
 | PATCH | `/artifacts/{id}` | Edit implementation plan content |
+| POST | `/artifacts/{id}/revisions` | Request a new draft plan version from natural-language feedback |
 | POST | `/artifacts/{id}/decision` | Approve/reject an implementation plan or continuation |
 | GET | `/issues/{id}/pull-requests` | Normalized PRs linked to an issue |
 | GET | `/projects/{id}/pull-requests` | PRs linked to a project |
@@ -70,6 +71,7 @@ curl -c cookies.txt -X POST http://127.0.0.1:18000/api/v1/auth/login \
 | GET | `/agent-runs/{id}` | Read run |
 | POST | `/agent-runs/{id}/cancel` | Request cancellation, revoke capability, stop executor |
 | POST | `/agent-runs/{id}/retry` | Create a linked retry; external execution requires approval |
+| GET | `/agent-runs/{id}/trace` | Full message trace plus aggregated model reasoning |
 | GET | `/agent-runs/{id}/events` | Persisted event list |
 | GET | `/agent-runs/{id}/events/stream` | SSE event stream with `Last-Event-ID` replay |
 | GET | `/agent-runs/{id}/artifacts` | Run artifacts |
@@ -110,6 +112,16 @@ curl -b cookies.txt -X POST http://127.0.0.1:18000/api/v1/agent-runs \
 ```
 
 Execution requires an approved implementation-plan artifact. The backend snapshots the approved content, creates the branch, commits, pushes, and idempotently opens the draft PR.
+
+### Revise a plan with feedback
+
+```bash
+curl -b cookies.txt -X POST http://127.0.0.1:18000/api/v1/artifacts/PLAN_UUID/revisions \
+  -H 'Content-Type: application/json' \
+  -d '{"feedback": "Split the migration into its own step and add rollback coverage."}'
+```
+
+Feedback is accepted while the plan is `draft` or `rejected`. The endpoint queues a new read-only planning run with the exact plan snapshot and feedback, then saves a new draft artifact linked to the original. Approved plans are stable; use manual edit (which resets approval) to change them.
 
 Run creation accepts an optional budget:
 

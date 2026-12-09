@@ -30,6 +30,7 @@ from control_center.schemas import (
     AgentRunCreate,
     AgentRunPage,
     AgentRunRead,
+    AgentRunTrace,
     ArtifactRead,
     InboxItem,
     ProposalDecision,
@@ -280,6 +281,41 @@ async def read_agent_run(
     if run is None:
         raise HTTPException(status_code=404, detail="Run not found")
     return run
+
+
+@router.get("/agent-runs/{run_id}/trace", response_model=AgentRunTrace)
+async def read_agent_run_trace(
+    run_id: uuid.UUID,
+    session: SessionDep,
+    context: ContextDep,
+) -> AgentRunTrace:
+    run = await read_agent_run(run_id, session, context)
+    final_thinking = await session.scalar(
+        select(RunEvent.payload)
+        .where(
+            RunEvent.run_id == run.id,
+            RunEvent.type == "runtime.thinking",
+        )
+        .order_by(RunEvent.sequence.desc())
+        .limit(1)
+    )
+    if isinstance(final_thinking, dict) and final_thinking.get("content"):
+        thinking = str(final_thinking["content"])
+    else:
+        payloads = await session.scalars(
+            select(RunEvent.payload)
+            .where(
+                RunEvent.run_id == run.id,
+                RunEvent.type == "runtime.thinking_delta",
+            )
+            .order_by(RunEvent.sequence)
+        )
+        thinking = "".join(str((payload or {}).get("delta", "")) for payload in payloads)
+    return AgentRunTrace(
+        run_id=run.id,
+        messages=list(run.messages or []),
+        thinking=thinking,
+    )
 
 
 @router.post("/agent-runs/{run_id}/cancel", response_model=AgentRunRead)

@@ -409,6 +409,14 @@ class RunWorker:
                                 "project-planner",
                                 "experimenter",
                             }:
+                                metadata: dict[str, Any] = {"agent": definition.slug}
+                                if run.source_artifact_id is not None:
+                                    metadata["revision_of"] = str(run.source_artifact_id)
+                                    if run.plan_content_hash:
+                                        metadata["base_plan_hash"] = run.plan_content_hash
+                                    feedback = run.tool_scope.get("plan_feedback")
+                                    if feedback:
+                                        metadata["feedback"] = str(feedback)
                                 artifact = Artifact(
                                     workspace_id=run.workspace_id,
                                     run_id=run.id,
@@ -417,7 +425,7 @@ class RunWorker:
                                     name="Implementation plan",
                                     uri="",
                                     content=response,
-                                    artifact_metadata={"agent": definition.slug},
+                                    artifact_metadata=metadata,
                                 )
                                 session.add(artifact)
                                 await session.flush()
@@ -472,6 +480,12 @@ class RunWorker:
                             run.status = "succeeded"
                             run.completed_at = datetime.now(UTC)
                             await revoke_run_capability(session, run)
+                            final_thinking = str(event.get("thinking") or "")
+                            if final_thinking:
+                                await emit(
+                                    "runtime.thinking",
+                                    {"content": final_thinking},
+                                )
                             await emit("run.completed", {"status": "succeeded"})
                             terminal = True
                         elif event_type == "error":

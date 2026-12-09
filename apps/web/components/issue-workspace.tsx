@@ -9,6 +9,7 @@ import {
   FlaskConical,
   GitPullRequest,
   Loader2,
+  MessageSquare,
   Pencil,
   Play,
   Save,
@@ -29,6 +30,7 @@ import {
   getIssueArtifacts,
   getMilestones,
   getRunEvents,
+  revisePlan,
   updateArtifact,
 } from "@/lib/api";
 import { ExperimentPanel } from "./experiment-panel";
@@ -50,6 +52,8 @@ export function IssueWorkspace({
   const [runId, setRunId] = useState<string | null>(null);
   const [selectedPlanId, setSelectedPlanId] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const [feedback, setFeedback] = useState("");
   const [editingIssue, setEditingIssue] = useState(false);
   const [tab, setTab] = useState<"delivery" | "experiments">("delivery");
   const [draftName, setDraftName] = useState("");
@@ -131,6 +135,16 @@ export function IssueWorkspace({
     },
   });
 
+  const requestRevision = useMutation({
+    mutationFn: () => revisePlan(selectedPlanId!, feedback),
+    onSuccess: (created) => {
+      setRunId(created.id);
+      setFeedbackOpen(false);
+      setFeedback("");
+      queryClient.invalidateQueries({ queryKey: ["agent-runs"] });
+    },
+  });
+
   const executePlan = useMutation({
     mutationFn: () =>
       createAgentRun({
@@ -155,6 +169,15 @@ export function IssueWorkspace({
       queryClient.invalidateQueries({ queryKey: ["artifacts", issueId] });
     }
   }, [run.data?.status, issueId, queryClient]);
+
+  useEffect(() => {
+    if (!runId || !artifacts.data) return;
+    const produced = artifacts.data.find(
+      (artifact) =>
+        artifact.run_id === runId && artifact.kind === "implementation_plan",
+    );
+    if (produced) setSelectedPlanId(produced.id);
+  }, [artifacts.data, runId]);
 
   const assistantText = useMemo(
     () =>
@@ -183,6 +206,8 @@ export function IssueWorkspace({
 
   useEffect(() => {
     setEditing(false);
+    setFeedbackOpen(false);
+    setFeedback("");
   }, [selectedPlanId]);
 
   if (issue.isLoading || board.isLoading) {
@@ -287,6 +312,7 @@ export function IssueWorkspace({
                       className={plan.id === selectedPlan?.id ? "active" : ""}
                       onClick={() => setSelectedPlanId(plan.id)}
                     >
+                      {plan.artifact_metadata?.revision_of ? "Revision · " : ""}
                       {new Date(plan.created_at).toLocaleDateString()}
                     </button>
                   ))}
@@ -322,6 +348,14 @@ export function IssueWorkspace({
                       </button>
                     ) : null}
                   </div>
+                  {selectedPlan.artifact_metadata?.revision_of ? (
+                    <div className="plan-revision-note">
+                      <strong>Revision of an earlier plan</strong>
+                      {typeof selectedPlan.artifact_metadata.feedback === "string" ? (
+                        <p>{selectedPlan.artifact_metadata.feedback}</p>
+                      ) : null}
+                    </div>
+                  ) : null}
                   {!editing && selectedPlan.approval_status === "draft" ? (
                     <div className="plan-approval-bar">
                       <div>
@@ -329,6 +363,13 @@ export function IssueWorkspace({
                         <span>Approve this plan before execution.</span>
                       </div>
                       <div className="approval-actions">
+                        <button
+                          className="button secondary"
+                          onClick={() => setFeedbackOpen((open) => !open)}
+                          disabled={running || requestRevision.isPending}
+                        >
+                          <MessageSquare size={14} /> Request changes
+                        </button>
                         <button
                           className="button secondary"
                           onClick={() => decidePlan.mutate("reject")}
@@ -352,13 +393,65 @@ export function IssueWorkspace({
                         <strong>Plan rejected</strong>
                         <span>Revise the plan or approve it to continue.</span>
                       </div>
-                      <button
-                        className="button secondary"
-                        onClick={() => decidePlan.mutate("approve")}
-                        disabled={decidePlan.isPending}
-                      >
-                        Approve instead
-                      </button>
+                      <div className="approval-actions">
+                        <button
+                          className="button secondary"
+                          onClick={() => setFeedbackOpen((open) => !open)}
+                          disabled={running || requestRevision.isPending}
+                        >
+                          <MessageSquare size={14} /> Request changes
+                        </button>
+                        <button
+                          className="button secondary"
+                          onClick={() => decidePlan.mutate("approve")}
+                          disabled={decidePlan.isPending}
+                        >
+                          Approve instead
+                        </button>
+                      </div>
+                    </div>
+                  ) : null}
+                  {feedbackOpen && !editing && selectedPlan.approval_status !== "approved" ? (
+                    <div className="plan-feedback-box">
+                      <label>
+                        Feedback / additional context
+                        <textarea
+                          value={feedback}
+                          onChange={(event) => setFeedback(event.target.value)}
+                          rows={5}
+                          placeholder="Answer the agent's questions, clarify constraints, or describe what should change."
+                          disabled={requestRevision.isPending || running}
+                        />
+                      </label>
+                      {requestRevision.error ? (
+                        <p className="error-text">{requestRevision.error.message}</p>
+                      ) : null}
+                      <footer className="form-actions">
+                        <button
+                          className="button secondary"
+                          onClick={() => {
+                            setFeedbackOpen(false);
+                            setFeedback("");
+                          }}
+                          disabled={requestRevision.isPending}
+                        >
+                          <X size={14} /> Cancel
+                        </button>
+                        <button
+                          className="button primary"
+                          onClick={() => requestRevision.mutate()}
+                          disabled={
+                            requestRevision.isPending || running || !feedback.trim()
+                          }
+                        >
+                          {requestRevision.isPending ? (
+                            <Loader2 className="spin" size={14} />
+                          ) : (
+                            <MessageSquare size={14} />
+                          )}
+                          {requestRevision.isPending ? "Requesting…" : "Rework plan"}
+                        </button>
+                      </footer>
                     </div>
                   ) : null}
                   {!editing && selectedPlan.approval_status === "approved" ? (

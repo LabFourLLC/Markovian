@@ -495,6 +495,12 @@ export type RunEvent = {
   created_at: string;
 };
 
+export type AgentRunTrace = {
+  run_id: string;
+  messages: Array<Record<string, unknown>>;
+  thinking: string;
+};
+
 export type RunUsageEvent = {
   id: string;
   run_id: string;
@@ -867,6 +873,12 @@ export const decideArtifact = (
     }),
   });
 
+export const revisePlan = (artifactId: string, feedback: string) =>
+  api<AgentRun>(`/api/v1/artifacts/${artifactId}/revisions`, {
+    method: "POST",
+    body: JSON.stringify({ feedback }),
+  });
+
 export const updateIssue = (issueId: string, payload: Record<string, unknown>) =>
   api<Issue>(`/api/v1/issues/${issueId}`, {
     method: "PATCH",
@@ -1051,6 +1063,9 @@ export const getExternalJobLogs = (jobId: string) =>
 
 export const getRunEvents = (runId: string, after = 0) =>
   api<RunEvent[]>(`/api/v1/agent-runs/${runId}/events?after=${after}`);
+
+export const getRunTrace = (runId: string) =>
+  api<AgentRunTrace>(`/api/v1/agent-runs/${runId}/trace`);
 
 export const getRunToolInvocations = (runId: string) =>
   api<ToolInvocation[]>(`/api/v1/agent-runs/${runId}/tool-invocations`);

@@ -5,7 +5,7 @@ import uuid
 import pytest
 
 from control_center.agents.runtime import FakeAgentRuntime
-from control_center.models import AgentRun
+from control_center.models import AgentRun, RunEvent
 from control_center.worker import RunWorker
 
 
@@ -139,6 +139,128 @@ async def test_issue_planning_saves_artifact(client, session_factory) -> None:
     assert execution.status_code == 201, execution.text
     assert execution.json()["source_artifact_id"] == artifacts[0]["id"]
     assert execution.json()["mode"] == "execute"
+
+
+@pytest.mark.asyncio
+async def test_run_trace_exposes_messages_and_reasoning(client, session_factory) -> None:
+    project = (
+        await client.post(
+            "/api/v1/projects",
+            json={"key": "TRACE", "name": "Trace", "description": ""},
+        )
+    ).json()
+    issue = (
+        await client.post(
+            f"/api/v1/projects/{project['id']}/issues",
+            json={"title": "Expose the full trace", "priority": "high"},
+        )
+    ).json()
+    run = (
+        await client.post(
+            "/api/v1/agent-runs",
+            json={
+                "agent_slug": "software-engineer",
+                "project_id": project["id"],
+                "issue_id": issue["id"],
+                "prompt": "Plan this issue.",
+                "mode": "plan",
+            },
+        )
+    ).json()
+    worker = RunWorker(runtime=FakeAgentRuntime(), session_factory=session_factory)
+    await worker.execute(uuid.UUID(run["id"]))
+
+    async with session_factory() as session:
+        session.add(
+            RunEvent(
+                run_id=uuid.UUID(run["id"]),
+                sequence=999,
+                type="runtime.thinking_delta",
+                payload={"delta": "Considering the repository structure."},
+            )
+        )
+        await session.commit()
+
+    response = await client.get(f"/api/v1/agent-runs/{run['id']}/trace")
+    assert response.status_code == 200, response.text
+    trace = response.json()
+    assert trace["run_id"] == run["id"]
+    assert [message["role"] for message in trace["messages"]] == ["user", "assistant"]
+    assert trace["messages"][1]["content"]
+    assert trace["thinking"] == "Considering the repository structure."
+
+
+@pytest.mark.asyncio
+async def test_plan_feedback_creates_a_new_draft_version(client, session_factory) -> None:
+    project = (
+        await client.post(
+            "/api/v1/projects",
+            json={"key": "REV", "name": "Plan revision", "description": ""},
+        )
+    ).json()
+    issue = (
+        await client.post(
+            f"/api/v1/projects/{project['id']}/issues",
+            json={"title": "Revise the plan", "priority": "medium"},
+        )
+    ).json()
+    run = (
+        await client.post(
+            "/api/v1/agent-runs",
+            json={
+                "agent_slug": "software-engineer",
+                "project_id": project["id"],
+                "issue_id": issue["id"],
+                "prompt": "Plan this issue.",
+                "mode": "plan",
+            },
+        )
+    ).json()
+    worker = RunWorker(runtime=FakeAgentRuntime(), session_factory=session_factory)
+    await worker.execute(uuid.UUID(run["id"]))
+    original = (await client.get(f"/api/v1/issues/{issue['id']}/artifacts")).json()[0]
+
+    feedback = "Split the migration into a separate step and add a rollback test."
+    revision_response = await client.post(
+        f"/api/v1/artifacts/{original['id']}/revisions",
+        json={"feedback": feedback},
+    )
+    assert revision_response.status_code == 201, revision_response.text
+    revision = revision_response.json()
+    assert revision["mode"] == "plan"
+    assert revision["source_artifact_id"] == original["id"]
+    assert revision["parent_run_id"] == run["id"]
+    assert feedback in revision["prompt"]
+
+    await worker.execute(uuid.UUID(revision["id"]))
+
+    async with session_factory() as session:
+        stored = await session.get(AgentRun, uuid.UUID(revision["id"]))
+        assert stored.context["plan_to_revise"]["id"] == original["id"]
+        assert stored.context["reviewer_feedback"] == feedback
+
+    artifacts = (await client.get(f"/api/v1/issues/{issue['id']}/artifacts")).json()
+    assert len(artifacts) == 2
+    revised = next(artifact for artifact in artifacts if artifact["id"] != original["id"])
+    assert revised["approval_status"] == "draft"
+    assert revised["artifact_metadata"]["revision_of"] == original["id"]
+    assert revised["artifact_metadata"]["feedback"] == feedback
+
+    approved = await client.post(
+        f"/api/v1/artifacts/{revised['id']}/decision",
+        json={"decision": "approve"},
+    )
+    assert approved.status_code == 200, approved.text
+    blocked = await client.post(
+        f"/api/v1/artifacts/{revised['id']}/revisions",
+        json={"feedback": "Try to change an approved plan."},
+    )
+    assert blocked.status_code == 409
+    empty = await client.post(
+        f"/api/v1/artifacts/{original['id']}/revisions",
+        json={"feedback": "   "},
+    )
+    assert empty.status_code == 422
 
 
 @pytest.mark.asyncio

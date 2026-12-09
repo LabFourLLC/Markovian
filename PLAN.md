@@ -22,11 +22,11 @@ The repository is no longer an empty scaffold. It contains a working private-ser
 | Provider-neutral Git boundary | Done | GitHub first; GitHub Enterprise base URLs; GitLab/Gitea contract reserved |
 | Run-scoped MCP tool gateway | Done | Capability tokens, tool allowlists, approval policy, invocation audit |
 | Isolated Docker executor | Done | Per-run non-root containers, resource limits, workspace/clone, cleanup/reaping |
-| Issue implementation planning | Done | Read-only repository inspection; Markdown plan artifact; editable plans |
+| Issue implementation planning | Done | Read-only repository inspection; Markdown plan artifact; editable plans; feedback-driven draft revisions |
 | Approved execution to draft PR | Done | Branch, edits/tests, commit, push, draft PR, patch/summary artifacts |
 | PR/check synchronization | Done | Webhook processing, polling fallback, issue/board UI, GitHub Actions checks, and review state verified live |
 | Review-feedback continuation | Done | Approval-bound same-branch/same-PR continuation verified against a private GitHub repository |
-| Run Center and Inbox | Done | Browser-tested operations, SSE replay, usage/budget visibility, retry/cancel |
+| Run Center and Inbox | Done | Browser-tested operations, SSE replay, full message/reasoning trace with JSON export, usage/budget visibility, retry/cancel |
 | Hugging Face Jobs + W&B execution | Done | Live HF Job submitted from an agent-authored script commit; W&B metrics and result artifact verified |
 | Experiment suites | In progress | Suite implementation and deterministic tests complete; gated live smoke harness added; multi-job live validation remains |
 | Web experience | In progress | Grouped navigation, project status controls, editable milestones/deliverables, repository linking, clickable/drag-overlay boards, and guided experiment editors landed; broader UX polish continues |
@@ -375,8 +375,8 @@ Remaining:
 
 Current coverage:
 
-- 89 backend tests plus an optional PostgreSQL integration test covering work graph, auth, model profiles, integrations, experiment connectors, suites/comparison/promotion/revisions, tool gateway, planning, execution provenance, PR synchronization/continuation, Run Center operations, executor regressions, recovery, budgets, retention, rate limits, egress policy, tenant isolation, connector outages, credential redaction, and `SKIP LOCKED` claiming
-- 6 Playwright browser tests covering planning, issue execution, PR feedback continuation, experiment submission, suite comparison/promotion, Run Center, and Inbox
+- 91 backend tests plus an optional PostgreSQL integration test covering work graph, auth, model profiles, integrations, experiment connectors, suites/comparison/promotion/revisions, tool gateway, planning, feedback-driven plan revision, run traces, execution provenance, PR synchronization/continuation, Run Center operations, executor regressions, recovery, budgets, retention, rate limits, egress policy, tenant isolation, connector outages, credential redaction, and `SKIP LOCKED` claiming
+- 12 Playwright browser tests covering planning, feedback-driven plan revision, issue execution, PR feedback continuation, experiment submission, suite comparison/promotion, Run Center trace/JSON views, and Inbox
 - Gated live-suite smoke harness with deterministic helper tests and JSON evidence output
 - Agent evaluation harness with bug-fix, feature, and experiment-spec tasks plus hidden acceptance tests
 - Signed-webhook ingress smoke script exercised through a temporary HTTPS tunnel

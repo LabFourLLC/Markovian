@@ -227,7 +227,10 @@ class FakeAgentRuntime:
         yield {
             "type": "done",
             "response": text,
-            "messages": [{"role": "user", "content": prompt}],
+            "messages": [
+                {"role": "user", "content": prompt},
+                {"role": "assistant", "content": text},
+            ],
             "run_id": f"fake-{run.id}",
         }
 

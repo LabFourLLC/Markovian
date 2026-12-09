@@ -8,6 +8,7 @@ from fastapi import APIRouter, HTTPException, Response, status
 from sqlalchemy import select
 
 from control_center.api.deps import ContextDep, SessionDep
+from control_center.config import get_settings
 from control_center.experiments.service import (
     resolve_experiment_spec_provenance,
 )
@@ -16,14 +17,23 @@ from control_center.experiments.spec import (
     parse_experiment_suite,
 )
 from control_center.experiments.suites import resolve_suite_provenance
-from control_center.models import ActivityEvent, AgentRun, Artifact, Issue, RunEvent
+from control_center.models import (
+    ActivityEvent,
+    AgentDefinition,
+    AgentRun,
+    Artifact,
+    Issue,
+    RunEvent,
+)
 from control_center.schemas import (
+    AgentRunRead,
     ArtifactDecision,
     ArtifactRead,
     ArtifactUpdate,
     IssueCreate,
     IssueRead,
     IssueUpdate,
+    PlanRevisionCreate,
 )
 from control_center.services.work import (
     create_issue,
@@ -138,6 +148,101 @@ async def update_artifact(
     await session.commit()
     await session.refresh(artifact)
     return artifact
+
+
+@router.post(
+    "/artifacts/{artifact_id}/revisions",
+    response_model=AgentRunRead,
+    status_code=status.HTTP_201_CREATED,
+)
+async def revise_implementation_plan(
+    artifact_id: uuid.UUID,
+    payload: PlanRevisionCreate,
+    session: SessionDep,
+    context: ContextDep,
+) -> AgentRun:
+    artifact = await session.scalar(
+        select(Artifact).where(
+            Artifact.id == artifact_id,
+            Artifact.workspace_id == context.workspace_id,
+        )
+    )
+    if artifact is None:
+        raise HTTPException(status_code=404, detail="Artifact not found")
+    if artifact.kind != "implementation_plan":
+        raise HTTPException(status_code=409, detail="Only implementation plans can be revised")
+    if artifact.approval_status not in {"draft", "rejected"}:
+        raise HTTPException(
+            status_code=409,
+            detail="Approved plans are stable; edit the plan to make changes",
+        )
+    if artifact.issue_id is None:
+        raise HTTPException(status_code=409, detail="The plan is not linked to an issue")
+    feedback = payload.feedback.strip()
+    if not feedback:
+        raise HTTPException(status_code=422, detail="Feedback cannot be empty")
+
+    issue = await get_issue(session, context.workspace_id, artifact.issue_id)
+    definition = await session.scalar(
+        select(AgentDefinition)
+        .where(
+            AgentDefinition.workspace_id == context.workspace_id,
+            AgentDefinition.slug == "software-engineer",
+            AgentDefinition.is_active.is_(True),
+        )
+        .order_by(AgentDefinition.revision.desc())
+        .limit(1)
+    )
+    if definition is None:
+        raise HTTPException(status_code=409, detail="Software Engineer is not available")
+
+    settings = get_settings()
+    run = AgentRun(
+        workspace_id=context.workspace_id,
+        project_id=issue.project_id,
+        issue_id=issue.id,
+        agent_definition_id=definition.id,
+        agent_slug=definition.slug,
+        mode="plan",
+        prompt=(
+            "Revise the implementation plan using the reviewer feedback and "
+            f"additional context below.\n\n{feedback}"
+        ),
+        status="queued",
+        source_artifact_id=artifact.id,
+        parent_run_id=artifact.run_id,
+        plan_snapshot=artifact.content,
+        plan_content_hash=hashlib.sha256(artifact.content.encode("utf-8")).hexdigest(),
+        tool_scope={
+            "plan_revision": True,
+            "base_plan_artifact_id": str(artifact.id),
+            "plan_feedback": feedback,
+        },
+        budget={
+            "max_total_tokens": settings.agent_run_max_total_tokens,
+            "max_cost_usd": settings.agent_run_max_cost_usd,
+        },
+    )
+    session.add(run)
+    await session.flush()
+    session.add(
+        ActivityEvent(
+            workspace_id=context.workspace_id,
+            project_id=issue.project_id,
+            issue_id=issue.id,
+            actor_type="user",
+            actor_id=str(context.user_id),
+            event_type="implementation_plan.revision_requested",
+            payload={
+                "artifact_id": str(artifact.id),
+                "run_id": str(run.id),
+                "feedback": feedback,
+            },
+        )
+    )
+    await session.commit()
+    await session.refresh(run)
+    return run
 
 
 @router.post("/artifacts/{artifact_id}/decision", response_model=ArtifactRead)

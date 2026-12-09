@@ -29,6 +29,7 @@ import {
   type RunEvent,
 } from "@/lib/api";
 import { Markdown } from "./markdown";
+import { RunTrace } from "./run-trace";
 import { Sidebar } from "./sidebar";
 
 const terminal = new Set(["succeeded", "failed", "cancelled", "timed_out"]);
@@ -92,6 +93,7 @@ export function RunDetail({ runId }: { runId: string }) {
       queryClient.invalidateQueries({ queryKey: ["agent-run", runId] });
       queryClient.invalidateQueries({ queryKey: ["run-artifacts", runId] });
       queryClient.invalidateQueries({ queryKey: ["run-tools", runId] });
+      queryClient.invalidateQueries({ queryKey: ["run-trace", runId] });
     });
     return () => source.close();
   }, [runId, queryClient]);
@@ -264,6 +266,13 @@ export function RunDetail({ runId }: { runId: string }) {
                 <Markdown content={current.response} />
               </section>
             ) : null}
+
+            <RunTrace
+              run={current}
+              events={events}
+              tools={tools.data ?? []}
+              isTerminal={terminal.has(current.status)}
+            />
 
             <section className="run-output-card">
               <div className="section-heading">
