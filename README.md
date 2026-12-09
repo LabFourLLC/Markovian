@@ -1,4 +1,6 @@
-# Project Control Center
+# Markovian
+
+### Because Data Science Projects aren't Linear
 
 A private, Docker-first **project control center for software and data-science work**. It combines a Linear-style work graph with supervised agent runs, durable approvals, and isolated execution through PyAgent.
 
